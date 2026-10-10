@@ -579,9 +579,12 @@ export default function PublicPayment() {
       setAccountMsg(result.message || 'Enter the OTP sent to your phone.');
       setAccountStep('otp');
     } catch (err) {
-      const msg = getUserFriendlyError(err, 'Could not initiate account charge.');
-      setPaymentError(msg);
-      toast.error(msg);
+      const raw = getUserFriendlyError(err, 'Could not initiate account charge.');
+      const isBankUnsupported = raw.toLowerCase().includes('not support') || raw.toLowerCase().includes('not allowed') || raw.toLowerCase().includes('bank transfer');
+      setPaymentError(isBankUnsupported
+        ? 'Your bank does not support direct account debit. Use Bank Transfer or USSD instead.'
+        : raw);
+      toast.error(isBankUnsupported ? 'Bank not supported for this method.' : raw);
       setAccountStep('idle');
     }
   };
@@ -1227,6 +1230,20 @@ export default function PublicPayment() {
                 {/* ── Bank Account tab (direct debit — debit_ng_account) ── */}
                 {payMethod === 'bank_account' && accountStep !== 'otp' && accountStep !== 'validating' && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                    {paymentError && paymentError.toLowerCase().includes('bank transfer') && (
+                      <div style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: '0.85rem', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                        <div style={{ fontSize: '0.82rem', color: 'var(--text-2)' }}>
+                          Your bank doesn't support direct account debit. You can still pay via Bank Transfer (we generate a virtual account for you to transfer to).
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => { setPayMethod('bank_transfer'); setPaymentError(''); }}
+                          style={{ alignSelf: 'flex-start', background: 'var(--teal)', color: 'var(--text-inv)', border: 'none', borderRadius: 'var(--radius)', padding: '0.5rem 1rem', fontSize: '0.82rem', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          Switch to Bank Transfer →
+                        </button>
+                      </div>
+                    )}
                     <Input
                       label="Your account number"
                       value={accountForm.account_number}
