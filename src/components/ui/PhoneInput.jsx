@@ -126,11 +126,6 @@ export default function PhoneInput({ label, value = '', onChange, error, placeho
         </label>
       )}
 
-      {/* Helper text */}
-      <p style={{ fontSize: '0.75rem', color: 'var(--text-3)', margin: '-0.1rem 0 0.1rem' }}>
-        Select your country, then type your number.
-      </p>
-
       <div style={{ display: 'flex', position: 'relative' }} ref={dropRef}>
         {/* Country flag + dial code button */}
         <button
