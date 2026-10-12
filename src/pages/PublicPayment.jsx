@@ -15,7 +15,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useParams, Link, useSearchParams } from 'react-router-dom';
 import { PaperPlaneTilt, CheckCircle, Warning, User, Phone, Bank, ArrowRight, ListBullets, Clock, CreditCard } from 'phosphor-react';
-import { confirmFlutterwaveLinkPayment, getLinkPaymentStatus, resolveLink, payLink, initInlinePayment, getPublicLinkContributions, chargeSavedCard, validateCardOtp, requestCardCheckoutOtp, verifyCardCheckoutOtp, getGuestSavedCards, requestBankTransferOtp, initBankTransfer, initUssd, chargeCardDirect, validateCardDirectOtp, initAccountCharge, validateAccountCharge } from '../api/paymentLinks.js';
+import { confirmFlutterwaveLinkPayment, getLinkPaymentStatus, resolveLink, payLink, initInlinePayment, getPublicLinkContributions, chargeSavedCard, validateCardOtp, requestCardCheckoutOtp, verifyCardCheckoutOtp, getGuestSavedCards, requestBankTransferOtp, initBankTransfer, initUssd, initAccountCharge, validateAccountCharge } from '../api/paymentLinks.js';
 import { getSavedCards } from '../api/cards.js';
 import { listBanks } from '../api/auth.js';
 import BankSelect from '../components/ui/BankSelect.jsx';
@@ -117,12 +117,6 @@ export default function PublicPayment() {
   // ── Native inline payment state ─────────────────────────────────────────────
   // payMethod: 'card' | 'bank_transfer' | 'ussd'
   const [payMethod, setPayMethod] = useState('bank_transfer');
-  // card form (used for Flutterwave Inline modal — shown for users without saved cards)
-  const [cardForm, setCardForm] = useState({ number: '', expiry: '', cvv: '', pin: '' });
-  const [cardStep, setCardStep] = useState('form');
-  const [directOtpPrompt, setDirectOtpPrompt] = useState(null);
-  const [directOtp, setDirectOtp] = useState('');
-  const [submittingDirectCard, setSubmittingDirectCard] = useState(false);
   // bank transfer — OTP step before virtual account generation
   const [btOtpStep, setBtOtpStep] = useState('idle'); // 'idle' | 'sending' | 'sent' | 'verifying'
   const [btOtp, setBtOtp] = useState('');
@@ -154,7 +148,7 @@ export default function PublicPayment() {
   ];
 
   // account debit (debit_ng_account)
-  const [accountForm, setAccountForm] = useState({ account_number: '', account_bank: '' });
+  const [accountForm, setAccountForm] = useState({ account_number: '', account_bank: '', date_of_birth: '' });
   const [accountStep, setAccountStep] = useState('idle'); // 'idle' | 'submitting' | 'otp' | 'validating'
   const [accountFlwRef, setAccountFlwRef] = useState('');
   const [accountTxRef, setAccountTxRef]   = useState('');
@@ -466,91 +460,6 @@ export default function PublicPayment() {
     }
   };
 
-  // ── Card direct charge ─────────────────────────────────────────────────────
-  const handleCardCharge = async (e, opts = {}) => {
-    e?.preventDefault();
-    if (!_validateCommonFields()) return;
-    const { pin } = opts;
-    setPaymentError('');
-    setSubmittingDirectCard(true);
-    try {
-      const [month, year] = (cardForm.expiry || '').replace(/\s/g, '').split('/');
-      const payload = {
-        name: form.name.trim(),
-        phone: formatPhoneNumber(form.phone),
-        amount: link.is_flexible ? +form.amount : undefined,
-        payment_description: form.note.trim(),
-        card_number: cardForm.number.replace(/\s/g, ''),
-        cvv: cardForm.cvv,
-        expiry_month: month || '',
-        expiry_year: year ? (year.length === 2 ? `20${year}` : year) : '',
-        ...(pin ? { pin } : {}),
-      };
-      const result = await chargeCardDirect(code, payload);
-
-      if (result.already_paid) { setSuccess(true); toast.success('Already paid!'); return; }
-
-      if (result.status === 'pin') {
-        setCardStep('pin');
-        return;
-      }
-      if (result.status === 'otp') {
-        setDirectOtpPrompt({ tx_ref: result.tx_ref, flw_ref: result.flw_ref });
-        setCardStep('otp');
-        return;
-      }
-      if (result.status === 'redirect') {
-        // 3DS authentication — open in same tab
-        sessionStorage.setItem(`qreek:flw:${code}`, result.tx_ref);
-        window.location.assign(result.redirect_url);
-        return;
-      }
-      if (result.status === 'success') {
-        const payment = result.payment || result.transaction || result;
-        setReceipt(payment);
-        setSuccess(true);
-        const done = ['completed', 'split_settlement'].includes(payment?.payout_status);
-        toast.success(done ? 'Payment and settlement completed!' : 'Payment received. Confirming settlement...');
-        return;
-      }
-      throw new Error(result.message || 'Unexpected card charge response.');
-    } catch (err) {
-      const msg = getUserFriendlyError(err, 'Card charge failed.');
-      setPaymentError(msg);
-      toast.error(msg);
-    } finally {
-      setSubmittingDirectCard(false);
-    }
-  };
-
-  const handleCardPinSubmit = (e) => {
-    e.preventDefault();
-    handleCardCharge(null, { pin: cardForm.pin });
-  };
-
-  const handleDirectOtpSubmit = async (e) => {
-    e.preventDefault();
-    if (!directOtp.trim()) return toast.error('Enter the OTP code.');
-    setSubmittingDirectCard(true);
-    try {
-      const result = await validateCardDirectOtp(code, {
-        tx_ref: directOtpPrompt.tx_ref,
-        flw_ref: directOtpPrompt.flw_ref,
-        otp: directOtp.trim(),
-      });
-      const payment = result.payment || result.transaction || result;
-      setReceipt(payment);
-      setSuccess(true);
-      setDirectOtpPrompt(null);
-      setCardStep('form');
-      toast.success('Payment received. Confirming settlement...');
-    } catch (err) {
-      toast.error(getUserFriendlyError(err, 'OTP did not match. Try again.'));
-    } finally {
-      setSubmittingDirectCard(false);
-    }
-  };
-
   const handlePay = (e) => {
     e?.preventDefault();
     if (payMethod === 'bank_transfer') return handleBankTransfer(e);
@@ -566,6 +475,13 @@ export default function PublicPayment() {
     if (!accountForm.account_bank) {
       return toast.error('Select your bank.');
     }
+    const dobRaw = accountForm.date_of_birth.trim();
+    if (!dobRaw) return toast.error('Enter your date of birth.');
+    // convert YYYY-MM-DD (native date input) → DD-MM-YYYY (Flutterwave format)
+    const [yr, mo, dy] = dobRaw.split('-');
+    if (!yr || !mo || !dy) return toast.error('Enter a valid date of birth.');
+    const dob = `${dy}-${mo}-${yr}`;
+
     setPaymentError('');
     setAccountStep('submitting');
     try {
@@ -574,6 +490,7 @@ export default function PublicPayment() {
         phone: formatPhoneNumber(form.phone),
         account_number: accountForm.account_number.trim(),
         account_bank: accountForm.account_bank,
+        date_of_birth: dob,
         amount: link.is_flexible ? +form.amount : undefined,
         payment_description: form.note.trim(),
       });
@@ -668,64 +585,6 @@ export default function PublicPayment() {
       });
     } catch (err) {
       const msg = getUserFriendlyError(err, 'Could not open card payment.');
-      setPaymentError(msg);
-      toast.error(msg);
-      setPaying(false);
-    }
-  };
-
-  // Open Banking via Flutterwave Inline SDK with payment_options:"account"
-  // Powered by Mono — covers 24+ Nigerian banks including Access Bank and OPay.
-  // The modal overlay stays on the Qreek page; the customer never navigates away.
-  const handlePayWithOpenBanking = async () => {
-    if (!_validateCommonFields()) return;
-    if (!window.FlutterwaveCheckout) {
-      toast.error('Payment system not loaded yet. Please refresh and try again.');
-      return;
-    }
-    setPaymentError('');
-    setPaying(true);
-    try {
-      const config = await initInlinePayment(code, {
-        name: form.name.trim(),
-        phone: formatPhoneNumber(form.phone),
-        amount: link.is_flexible ? +form.amount : undefined,
-        payment_description: form.note.trim(),
-        idempotency_key: crypto.randomUUID(),
-        redirect_url: `${window.location.origin}/p/${code}`,
-      });
-      setPaying(false);
-      window.FlutterwaveCheckout({
-        ...config,
-        payment_options: 'account',
-        callback: (response) => {
-          if (response.status === 'successful' || response.status === 'completed') {
-            setPaying(true);
-            confirmFlutterwaveLinkPayment(code, {
-              transaction_id: response.transaction_id,
-              tx_ref: response.tx_ref,
-              status: response.status,
-            })
-              .then(data => {
-                const payment = data.payment || data.transaction || data;
-                setReceipt(payment);
-                setSuccess(true);
-                toast.success('Payment received!');
-              })
-              .catch(err => {
-                setPaymentError(getUserFriendlyError(err, 'Payment confirmation failed.'));
-                toast.error(getUserFriendlyError(err, 'Payment confirmation failed.'));
-              })
-              .finally(() => setPaying(false));
-          } else {
-            setPaymentError('Payment was not completed.');
-            toast.error('Payment was not completed.');
-          }
-        },
-        onclose: () => setPaying(false),
-      });
-    } catch (err) {
-      const msg = getUserFriendlyError(err, 'Could not open Pay with Bank.');
       setPaymentError(msg);
       toast.error(msg);
       setPaying(false);
@@ -1248,7 +1107,7 @@ export default function PublicPayment() {
                         <button
                           key={m.id}
                           type="button"
-                          onClick={() => { setPayMethod(m.id); setPaymentError(''); setBankTransferDetails(null); setUssdDetails(null); setCardStep('form'); setBtOtpStep('idle'); setBtOtp(''); setAccountStep('idle'); setAccountOtp(''); }}
+                          onClick={() => { setPayMethod(m.id); setPaymentError(''); setBankTransferDetails(null); setUssdDetails(null); setCardStep('form'); setBtOtpStep('idle'); setBtOtp(''); setAccountStep('idle'); setAccountOtp(''); setAccountForm({ account_number: '', account_bank: '', date_of_birth: '' }); }}
                           style={{
                             padding: '0.55rem 0.5rem',
                             borderRadius: 'var(--radius)',
@@ -1290,33 +1149,25 @@ export default function PublicPayment() {
                     {paymentError && paymentError.toLowerCase().includes('bank transfer') && (
                       <div style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: '0.85rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                         <div style={{ fontSize: '0.82rem', color: 'var(--text-2)', fontWeight: 600 }}>
-                          {paymentError}
+                          This bank isn't supported for direct account debit yet.
                         </div>
-                        <div style={{ fontSize: '0.78rem', color: 'var(--text-3)' }}>
-                          Choose how you'd like to pay instead:
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-3)', lineHeight: 1.5 }}>
+                          Direct debit works with Zenith Bank, First Bank, GTBank, UBA and a few others. For Access Bank, OPay and other banks, use one of these instead — both work without opening your banking app:
                         </div>
                         <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
                           <button
                             type="button"
-                            onClick={handlePayWithOpenBanking}
-                            disabled={paying}
+                            onClick={() => { setPayMethod('ussd'); setPaymentError(''); }}
                             style={{ background: 'var(--teal)', color: 'var(--text-inv)', border: 'none', borderRadius: 'var(--radius)', padding: '0.5rem 1rem', fontSize: '0.82rem', fontWeight: 700, cursor: 'pointer' }}
                           >
-                            Open Banking (all banks) →
+                            USSD — dial a code (18 banks, no app) →
                           </button>
                           <button
                             type="button"
                             onClick={() => { setPayMethod('bank_transfer'); setPaymentError(''); }}
-                            style={{ background: 'var(--surface-3, var(--surface-2))', color: 'var(--text-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: '0.5rem 1rem', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer' }}
+                            style={{ background: 'var(--surface-2)', color: 'var(--text-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: '0.5rem 1rem', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer' }}
                           >
                             Bank Transfer
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => { setPayMethod('ussd'); setPaymentError(''); }}
-                            style={{ background: 'var(--surface-3, var(--surface-2))', color: 'var(--text-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: '0.5rem 1rem', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer' }}
-                          >
-                            USSD
                           </button>
                         </div>
                       </div>
@@ -1335,6 +1186,18 @@ export default function PublicPayment() {
                       onChange={code => setAccountForm(f => ({ ...f, account_bank: code }))}
                       placeholder="Select your bank"
                     />
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.4rem' }}>
+                        Date of birth <span style={{ color: 'var(--text-3)', fontWeight: 400 }}>(used to verify your account)</span>
+                      </label>
+                      <input
+                        type="date"
+                        value={accountForm.date_of_birth}
+                        onChange={e => setAccountForm(f => ({ ...f, date_of_birth: e.target.value }))}
+                        max={new Date(Date.now() - 18 * 365.25 * 86400000).toISOString().split('T')[0]}
+                        style={{ width: '100%', padding: '0.65rem 0.85rem', borderRadius: 'var(--radius)', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: '0.88rem', boxSizing: 'border-box' }}
+                      />
+                    </div>
                     <Button
                       type="button"
                       onClick={handleAccountInit}
@@ -1344,18 +1207,7 @@ export default function PublicPayment() {
                       {accountStep === 'submitting' ? 'Initiating payment…' : `Pay ${FMT(link.is_flexible ? +form.amount || 0 : link.amount)}`}
                     </Button>
                     <div style={{ fontSize: '0.78rem', color: 'var(--text-3)', textAlign: 'center', lineHeight: 1.5 }}>
-                      Flutterwave sends an OTP to the phone number on your bank account to authorise this debit. Works for Zenith, First Bank, GTBank, UBA and others.
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', justifyContent: 'center', paddingTop: '0.1rem' }}>
-                      <span style={{ fontSize: '0.75rem', color: 'var(--text-3)' }}>Access Bank / OPay / all banks?</span>
-                      <button
-                        type="button"
-                        onClick={handlePayWithOpenBanking}
-                        disabled={paying}
-                        style={{ background: 'none', border: 'none', color: 'var(--teal)', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer', padding: 0, textDecoration: 'underline' }}
-                      >
-                        Use Open Banking →
-                      </button>
+                      An OTP is sent to the phone number registered on your bank account to authorise the debit. Supported banks include Zenith Bank, First Bank, GTBank and UBA. Access Bank and OPay are not yet supported — use USSD or Bank Transfer instead.
                     </div>
                   </div>
                 )}

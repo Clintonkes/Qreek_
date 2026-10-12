@@ -74,13 +74,6 @@ export const validateAccountCharge = (code, d) =>
 export const initUssd = (code, d) =>
   client.post(`/payment-links/pay/${code}/ussd/init`, d).then(r => r.data);
 
-/** Native card direct charge — returns { status: 'success'|'otp'|'pin'|'redirect', ... } */
-export const chargeCardDirect = (code, d) =>
-  client.post(`/payment-links/pay/${code}/card/charge`, d).then(r => r.data);
-
-/** Validates OTP step-up from chargeCardDirect — returns { status: 'success', payment } */
-export const validateCardDirectOtp = (code, d) =>
-  client.post(`/payment-links/pay/${code}/card/validate`, d).then(r => r.data);
 
 /**
  * Confirms a Flutterwave checkout redirect or webhook-backed payment.
