@@ -15,7 +15,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useParams, Link, useSearchParams } from 'react-router-dom';
 import { PaperPlaneTilt, CheckCircle, Warning, User, Phone, Bank, ArrowRight, ListBullets, Clock, CreditCard } from 'phosphor-react';
-import { confirmFlutterwaveLinkPayment, getLinkPaymentStatus, resolveLink, payLink, initInlinePayment, getPublicLinkContributions, chargeSavedCard, validateCardOtp, requestCardCheckoutOtp, verifyCardCheckoutOtp, getGuestSavedCards, requestBankTransferOtp, initBankTransfer, initUssd } from '../api/paymentLinks.js';
+import { confirmFlutterwaveLinkPayment, getLinkPaymentStatus, resolveLink, payLink, initInlinePayment, getPublicLinkContributions, chargeSavedCard, validateCardOtp, requestCardCheckoutOtp, verifyCardCheckoutOtp, getGuestSavedCards, requestBankTransferOtp, initBankTransfer } from '../api/paymentLinks.js';
 import { getSavedCards } from '../api/cards.js';
 import { getUserFriendlyError } from '../lib/utils.js';
 import Button from '../components/ui/Button.jsx';
@@ -121,29 +121,6 @@ export default function PublicPayment() {
   const [bankTransferDetails, setBankTransferDetails] = useState(null);
   const [bankTransferCountdown, setBankTransferCountdown] = useState(0);
   const bankTransferTimerRef = useRef(null);
-  // ussd
-  const [ussdBank, setUssdBank] = useState('');
-  const [ussdDetails, setUssdDetails] = useState(null); // returned ussd code
-  const USSD_BANKS = [
-    { code: '044', name: 'Access Bank (*901#)' },
-    { code: '058', name: 'GTBank (*737#)' },
-    { code: '057', name: 'Zenith Bank (*966#)' },
-    { code: '033', name: 'UBA (*919#)' },
-    { code: '011', name: 'First Bank (*894#)' },
-    { code: '070', name: 'Fidelity Bank (*770#)' },
-    { code: '050', name: 'Ecobank (*326#)' },
-    { code: '214', name: 'FCMB (*329#)' },
-    { code: '030', name: 'Heritage Bank (*745#)' },
-    { code: '082', name: 'Keystone Bank (*7111#)' },
-    { code: '303', name: 'Lotus Bank (*5575#)' },
-    { code: '105', name: 'Premium Trust Bank (*950#)' },
-    { code: '221', name: 'Stanbic IBTC (*909#)' },
-    { code: '232', name: 'Sterling Bank (*822#)' },
-    { code: '032', name: 'Union Bank (*826#)' },
-    { code: '215', name: 'Unity Bank (*7799#)' },
-    { code: '090110', name: 'VFD Microfinance Bank (*5037#)' },
-    { code: '035', name: 'Wema Bank (*945#)' },
-  ];
 
 
   // Guest saved-card access: a payer who isn't logged in proves they own a
@@ -406,50 +383,9 @@ export default function PublicPayment() {
     }
   };
 
-  // ── USSD ───────────────────────────────────────────────────────────────────
-  const handleUssd = async (e) => {
-    e.preventDefault();
-    if (!_validateCommonFields()) return;
-    if (!ussdBank) { toast.error('Select your bank for USSD.'); return; }
-    setPaymentError('');
-    setPaying(true);
-    try {
-      const result = await initUssd(code, {
-        name: form.name.trim(),
-        phone: formatPhoneNumber(form.phone),
-        amount: link.is_flexible ? +form.amount : undefined,
-        payment_description: form.note.trim(),
-        account_bank: ussdBank,
-      });
-      if (result.already_paid) { setSuccess(true); toast.success('Already paid!'); return; }
-      setUssdDetails(result);
-      // Poll status
-      const txRef = result.tx_ref;
-      const pollId = setInterval(async () => {
-        try {
-          const statusData = await getLinkPaymentStatus(code, txRef);
-          const payment = statusData.payment || statusData.transaction || statusData;
-          if (['completed', 'split_settlement', 'processing'].includes(payment?.status) || payment?.payout_status === 'completed') {
-            clearInterval(pollId);
-            setReceipt(payment);
-            setSuccess(true);
-            toast.success('USSD payment received!');
-          }
-        } catch {}
-      }, 5000);
-    } catch (err) {
-      const msg = getUserFriendlyError(err, 'Could not initialise USSD charge.');
-      setPaymentError(msg);
-      toast.error(msg);
-    } finally {
-      setPaying(false);
-    }
-  };
-
   const handlePay = (e) => {
     e?.preventDefault();
     if (payMethod === 'bank_transfer') return handleBankTransfer(e);
-    if (payMethod === 'ussd') return handleUssd(e);
   };
 
   const handlePayWithInline = async () => {
@@ -909,11 +845,11 @@ export default function PublicPayment() {
                     value={form.amount}
                     onChange={e => setForm({...form, amount: cleanAmountInput(e.target.value)})}
                     placeholder="0.00"
-                    style={{ paddingLeft: '2.2rem', fontSize: '1.5rem', fontWeight: 800, textAlign: 'center', background: 'transparent', border: 'none', borderBottom: '2px solid var(--border)' }}
+                    style={{ paddingLeft: '2.2rem', fontSize: '1.1rem', fontWeight: 700, textAlign: 'center', background: 'transparent', border: 'none', borderBottom: '2px solid var(--border)' }}
                   />
                 </div>
               ) : (
-                <div style={{ fontSize: '2rem', fontWeight: 900, color: 'var(--teal)', fontFamily: 'var(--font-mono)' }}>{FMT(link.amount)}</div>
+                <div style={{ fontSize: '1.35rem', fontWeight: 700, color: 'var(--teal)', fontFamily: 'var(--font-mono)' }}>{FMT(link.amount)}</div>
               )}
               {(link.is_flexible ? +form.amount : link.amount) > 0 && (
                 <div style={{ marginTop: '0.75rem', fontSize: '0.78rem', color: 'var(--text-3)' }}>
@@ -1014,15 +950,15 @@ export default function PublicPayment() {
                 {(() => {
                   const hasSavedCards = savedCards.length > 0 && (isAuthenticated || guestCardStage === 'verified');
                   const tabs = hasSavedCards
-                    ? [{ id: 'bank_transfer', label: 'Bank Transfer' }, { id: 'ussd', label: 'USSD' }]
-                    : [{ id: 'card', label: 'Card' }, { id: 'bank_transfer', label: 'Bank Transfer' }, { id: 'ussd', label: 'USSD' }];
+                    ? [{ id: 'bank_transfer', label: 'Bank Transfer' }]
+                    : [{ id: 'card', label: 'Card' }, { id: 'bank_transfer', label: 'Bank Transfer' }];
                   return (
                     <div style={{ display: 'grid', gridTemplateColumns: `repeat(${tabs.length},1fr)`, gap: '0.4rem', marginBottom: '1rem' }}>
                       {tabs.map(m => (
                         <button
                           key={m.id}
                           type="button"
-                          onClick={() => { setPayMethod(m.id); setPaymentError(''); setBankTransferDetails(null); setUssdDetails(null); setCardStep('form'); setBtOtpStep('idle'); setBtOtp(''); }}
+                          onClick={() => { setPayMethod(m.id); setPaymentError(''); setBankTransferDetails(null); setCardStep('form'); setBtOtpStep('idle'); setBtOtp(''); }}
                           style={{
                             padding: '0.55rem 0.5rem',
                             borderRadius: 'var(--radius)',
@@ -1103,53 +1039,6 @@ export default function PublicPayment() {
                   </div>
                 )}
 
-                {/* ── USSD tab ─────────────────────────────────────────── */}
-                {payMethod === 'ussd' && !ussdDetails && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-                    <div style={{ background: 'var(--teal-faint)', border: '1px solid var(--teal-border)', borderRadius: 'var(--radius)', padding: '0.65rem 0.85rem', fontSize: '0.78rem', color: 'var(--teal)', lineHeight: 1.5 }}>
-                      No internet or banking app needed — just dial a code on your phone. Covers 18 banks including Access Bank, GTBank, Zenith, UBA and First Bank.
-                    </div>
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.4rem' }}>Your bank</label>
-                      <select
-                        value={ussdBank}
-                        onChange={e => setUssdBank(e.target.value)}
-                        style={{ width: '100%', padding: '0.65rem 0.85rem', borderRadius: 'var(--radius)', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: '0.88rem' }}
-                      >
-                        <option value="">Select your bank…</option>
-                        {USSD_BANKS.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}
-                      </select>
-                    </div>
-                    <Button
-                      type="button"
-                      onClick={handleUssd}
-                      disabled={paying || !ussdBank}
-                      style={{ width: '100%', justifyContent: 'center', height: 52, fontSize: '1.05rem' }}
-                    >
-                      {paying ? 'Generating code…' : 'Get USSD code'}
-                    </Button>
-                  </div>
-                )}
-
-                {payMethod === 'ussd' && ussdDetails && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-                    <div style={{ background: 'var(--teal-faint)', border: '1px solid var(--teal-border)', borderRadius: 'var(--radius-lg)', padding: '1.25rem', textAlign: 'center' }}>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--teal)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.75rem' }}>Dial this code on your phone</div>
-                      <div style={{ fontFamily: 'var(--font-mono)', fontSize: '1.6rem', fontWeight: 900, letterSpacing: '0.08em', color: 'var(--teal)', marginBottom: '0.5rem' }}>
-                        {ussdDetails.payment_code || ussdDetails.note || '—'}
-                      </div>
-                      <div style={{ fontSize: '0.8rem', color: 'var(--text-3)' }}>
-                        Dial the code, follow the prompts, and enter your bank PIN to confirm {FMT(ussdDetails.checkout_amount)}.
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'var(--surface-2)', borderRadius: 'var(--radius)', padding: '0.65rem 0.85rem', fontSize: '0.8rem', color: 'var(--text-2)' }}>
-                      <Spinner size={14} /> Waiting for USSD confirmation…
-                    </div>
-                    <button type="button" onClick={() => setUssdDetails(null)} style={{ background: 'none', border: 'none', color: 'var(--text-3)', fontSize: '0.78rem', cursor: 'pointer', textAlign: 'center' }}>
-                      ← Try a different bank
-                    </button>
-                  </div>
-                )}
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', opacity: 0.6 }}>

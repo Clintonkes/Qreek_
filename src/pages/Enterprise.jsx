@@ -108,6 +108,31 @@ function BusinessCard({ company }) {
   );
 }
 
+function PinReminder({ onDismiss }) {
+  return (
+    <div style={{
+      display: 'flex', alignItems: 'flex-start', gap: '0.75rem',
+      background: 'rgba(245,166,35,0.08)', border: '1px solid rgba(245,166,35,0.3)',
+      borderRadius: 'var(--radius)', padding: '0.75rem 1rem',
+      marginBottom: '1.5rem',
+    }}>
+      <span style={{ fontSize: '1rem', flexShrink: 0 }}>🔐</span>
+      <div style={{ flex: 1, fontSize: '0.83rem', color: 'var(--text-2)', lineHeight: 1.55 }}>
+        <strong style={{ color: 'var(--amber)' }}>Set your transaction PIN before running payroll.</strong>
+        {' '}Your PIN is required to authorise every payroll disbursement.{' '}
+        <Link to="/settings" style={{ color: 'var(--teal)', fontWeight: 600, textDecoration: 'none' }}>
+          Go to Settings →
+        </Link>
+      </div>
+      <button
+        onClick={onDismiss}
+        style={{ background: 'none', border: 'none', color: 'var(--text-3)', cursor: 'pointer', fontSize: '1rem', lineHeight: 1, padding: '0 0.1rem', flexShrink: 0 }}
+        aria-label="Dismiss"
+      >×</button>
+    </div>
+  );
+}
+
 export default function Enterprise() {
   const { businessId } = useParams();
   const navigate = useNavigate();
@@ -117,6 +142,7 @@ export default function Enterprise() {
   const [loading,       setLoading]       = useState(true);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [creatingInvite, setCreatingInvite] = useState(false);
+  const [pinNoteDismissed, setPinNoteDismissed] = useState(false);
 
   const loadCompanyList = useCallback(async () => {
     setLoading(true);
@@ -190,6 +216,7 @@ export default function Enterprise() {
 
   if (!companies.length) return (
     <AppShell title="Enterprise">
+      {!pinNoteDismissed && <PinReminder onDismiss={() => setPinNoteDismissed(true)} />}
       <div style={{ maxWidth: 560, margin: '4rem auto', textAlign: 'center', padding: '0 1rem' }}>
         <div style={{ fontSize: '3.5rem', marginBottom: '1rem' }}>🏢</div>
         <h1 style={{ fontSize: '1.8rem', marginBottom: '0.75rem' }}>Set up your enterprise account</h1>
@@ -214,6 +241,7 @@ export default function Enterprise() {
 
   if (!businessId) return (
     <AppShell title="Enterprise">
+      {!pinNoteDismissed && <PinReminder onDismiss={() => setPinNoteDismissed(true)} />}
       <div style={{ marginBottom: '2rem' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem' }}>
           <div>
@@ -247,6 +275,7 @@ export default function Enterprise() {
 
   return (
     <AppShell title={activeCompany?.name || 'Business'}>
+      {!pinNoteDismissed && <PinReminder onDismiss={() => setPinNoteDismissed(true)} />}
       {/* Back to all businesses */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '0.75rem' }}>
         <Link to="/enterprise" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', padding: '0.45rem 1rem', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', color: 'var(--text-2)', fontSize: '0.83rem', fontWeight: 600, textDecoration: 'none', transition: 'var(--trans-fast)' }}
