@@ -122,7 +122,8 @@ export default function PublicPayment() {
   const [btOtp, setBtOtp] = useState('');
   const [bankTransferDetails, setBankTransferDetails] = useState(null);
   const [bankTransferCountdown, setBankTransferCountdown] = useState(0);
-  const bankTransferTimerRef = useRef(null);
+  const [checkingBankTransfer, setCheckingBankTransfer] = useState(false);
+  const [generatingBankTransfer, setGeneratingBankTransfer] = useState(false);
   // ussd
   const [ussdBank, setUssdBank] = useState('');
   const [ussdDetails, setUssdDetails] = useState(null); // returned ussd code
@@ -184,6 +185,70 @@ export default function PublicPayment() {
     script.async = true;
     document.body.appendChild(script);
   }, []);
+
+  // Keep an in-progress transfer in this tab so a browser refresh restores the
+  // account details, payer form, and remaining expiry time.
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem(`qreek:bank-transfer:${code}`);
+      if (!saved) return;
+      const pending = JSON.parse(saved);
+      if (!pending?.details?.tx_ref || !pending.expiresAt) {
+        sessionStorage.removeItem(`qreek:bank-transfer:${code}`);
+        return;
+      }
+      setBankTransferDetails({ ...pending.details, expires_at: pending.expiresAt });
+      setForm(current => ({ ...current, ...pending.form }));
+      setBankTransferCountdown(Math.ceil((pending.expiresAt - Date.now()) / 1000));
+    } catch {
+      sessionStorage.removeItem(`qreek:bank-transfer:${code}`);
+    }
+  }, [code]);
+
+  useEffect(() => {
+    if (!bankTransferDetails?.tx_ref || !bankTransferDetails?.expires_at) return;
+    const updateCountdown = () => setBankTransferCountdown(Math.max(0, Math.ceil((bankTransferDetails.expires_at - Date.now()) / 1000)));
+    updateCountdown();
+    const timer = window.setInterval(updateCountdown, 1000);
+    return () => window.clearInterval(timer);
+  }, [bankTransferDetails]);
+
+  useEffect(() => {
+    if (!bankTransferDetails?.tx_ref) return;
+    sessionStorage.setItem(`qreek:bank-transfer:${code}`, JSON.stringify({
+      details: bankTransferDetails,
+      expiresAt: bankTransferDetails.expires_at,
+      form,
+    }));
+  }, [code, bankTransferDetails, form]);
+
+  useEffect(() => {
+    const txRef = bankTransferDetails?.tx_ref;
+    if (!txRef) return;
+    let checking = false;
+    const poll = async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        const statusData = await getLinkPaymentStatus(code, txRef);
+        const payment = statusData.payment || statusData.transaction || statusData;
+        if (payment?.status === 'completed' || payment?.payout_status === 'completed') {
+          setReceipt(payment);
+          setSuccess(true);
+          setBankTransferDetails(null);
+          sessionStorage.removeItem(`qreek:bank-transfer:${code}`);
+          toast.success('Bank transfer received!');
+        }
+      } catch {
+        // Keep the pending transfer visible; the next poll can recover.
+      } finally {
+        checking = false;
+      }
+    };
+    poll();
+    const pollId = window.setInterval(poll, 5000);
+    return () => window.clearInterval(pollId);
+  }, [code, bankTransferDetails?.tx_ref]);
 
   const redirectedTransactionId = searchParams.get('transaction_id');
   const redirectedReference = searchParams.get('tx_ref');
@@ -376,7 +441,7 @@ export default function PublicPayment() {
   const handleBankTransfer = async () => {
     if (!_validateCommonFields()) return;
     setPaymentError('');
-    setPaying(true);
+    setGeneratingBankTransfer(true);
     try {
       const result = await initBankTransfer(code, {
         name: form.name.trim(),
@@ -385,38 +450,44 @@ export default function PublicPayment() {
         payment_description: form.note.trim(),
       });
       if (result.already_paid) { setSuccess(true); toast.success('Already paid!'); return; }
-      setBankTransferDetails(result);
+      const expiresAt = Date.now() + (result.expiry_seconds || 1800) * 1000;
+      setBankTransferDetails({ ...result, expires_at: expiresAt });
       setBtOtpStep('idle');
       setBtOtp('');
       const secs = result.expiry_seconds || 1800;
       setBankTransferCountdown(secs);
-      if (bankTransferTimerRef.current) clearInterval(bankTransferTimerRef.current);
-      bankTransferTimerRef.current = setInterval(() => {
-        setBankTransferCountdown(c => {
-          if (c <= 1) { clearInterval(bankTransferTimerRef.current); return 0; }
-          return c - 1;
-        });
-      }, 1000);
-      const txRef = result.tx_ref;
-      const pollId = setInterval(async () => {
-        try {
-          const statusData = await getLinkPaymentStatus(code, txRef);
-          const payment = statusData.payment || statusData.transaction || statusData;
-          if (['completed', 'split_settlement', 'processing'].includes(payment?.status) || payment?.payout_status === 'completed') {
-            clearInterval(pollId);
-            clearInterval(bankTransferTimerRef.current);
-            setReceipt(payment);
-            setSuccess(true);
-            toast.success('Bank transfer received!');
-          }
-        } catch {}
-      }, 5000);
     } catch (err) {
       const msg = getUserFriendlyError(err, 'Could not initialise bank transfer.');
       setPaymentError(msg);
       toast.error(msg);
     } finally {
-      setPaying(false);
+      setGeneratingBankTransfer(false);
+    }
+  };
+
+  const handleConfirmBankTransfer = async () => {
+    const txRef = bankTransferDetails?.tx_ref;
+    if (!txRef || checkingBankTransfer) return;
+    setCheckingBankTransfer(true);
+    setPaymentError('');
+    try {
+      const statusData = await getLinkPaymentStatus(code, txRef);
+      const payment = statusData.payment || statusData.transaction || statusData;
+      if (payment?.status === 'completed' || payment?.payout_status === 'completed') {
+        setReceipt(payment);
+        setSuccess(true);
+        setBankTransferDetails(null);
+        sessionStorage.removeItem(`qreek:bank-transfer:${code}`);
+        toast.success('Bank transfer received!');
+      } else {
+        toast('We have not received the transfer yet. Please check again shortly.');
+      }
+    } catch (err) {
+      const msg = getUserFriendlyError(err, 'Could not check the transfer yet. Try again shortly.');
+      setPaymentError(msg);
+      toast.error(msg);
+    } finally {
+      setCheckingBankTransfer(false);
     }
   };
 
@@ -1132,7 +1203,7 @@ export default function PublicPayment() {
                     <Button
                       type="button"
                       onClick={handlePayWithInline}
-                      disabled={paying}
+                      disabled={generatingBankTransfer}
                       style={{ width: '100%', justifyContent: 'center', height: 52, fontSize: '1.05rem' }}
                     >
                       {paying ? 'Opening card payment…' : `Pay ${FMT(link.is_flexible ? +form.amount || 0 : link.amount)} by card`}
@@ -1249,10 +1320,10 @@ export default function PublicPayment() {
                     <Button
                       type="button"
                       onClick={handleBankTransfer}
-                      disabled={paying}
+                      disabled={generatingBankTransfer}
                       style={{ width: '100%', justifyContent: 'center', height: 52, fontSize: '1.05rem' }}
                     >
-                      {paying ? 'Generating account…' : 'Get account number'}
+                      {generatingBankTransfer ? 'Generating account…' : 'Get account number'}
                     </Button>
                   </div>
                 )}
@@ -1282,7 +1353,15 @@ export default function PublicPayment() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'var(--surface-2)', borderRadius: 'var(--radius)', padding: '0.65rem 0.85rem', fontSize: '0.8rem', color: 'var(--text-2)' }}>
                       <Spinner size={14} /> Waiting for transfer confirmation…
                     </div>
-                    <button type="button" onClick={() => setBankTransferDetails(null)} style={{ background: 'none', border: 'none', color: 'var(--text-3)', fontSize: '0.78rem', cursor: 'pointer', textAlign: 'center' }}>
+                    <Button
+                      type="button"
+                      onClick={handleConfirmBankTransfer}
+                      disabled={checkingBankTransfer}
+                      style={{ width: '100%', justifyContent: 'center', height: 48 }}
+                    >
+                      {checkingBankTransfer ? 'Checking payment…' : 'I have sent the money — check payment'}
+                    </Button>
+                    <button type="button" onClick={() => { setBankTransferDetails(null); sessionStorage.removeItem(`qreek:bank-transfer:${code}`); }} style={{ background: 'none', border: 'none', color: 'var(--text-3)', fontSize: '0.78rem', cursor: 'pointer', textAlign: 'center' }}>
                       Generate a new account number
                     </button>
                   </div>
