@@ -15,10 +15,8 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useParams, Link, useSearchParams } from 'react-router-dom';
 import { PaperPlaneTilt, CheckCircle, Warning, User, Phone, Bank, ArrowRight, ListBullets, Clock, CreditCard } from 'phosphor-react';
-import { confirmFlutterwaveLinkPayment, getLinkPaymentStatus, resolveLink, payLink, initInlinePayment, getPublicLinkContributions, chargeSavedCard, validateCardOtp, requestCardCheckoutOtp, verifyCardCheckoutOtp, getGuestSavedCards, requestBankTransferOtp, initBankTransfer, initUssd, initAccountCharge, validateAccountCharge } from '../api/paymentLinks.js';
+import { confirmFlutterwaveLinkPayment, getLinkPaymentStatus, resolveLink, payLink, initInlinePayment, getPublicLinkContributions, chargeSavedCard, validateCardOtp, requestCardCheckoutOtp, verifyCardCheckoutOtp, getGuestSavedCards, requestBankTransferOtp, initBankTransfer } from '../api/paymentLinks.js';
 import { getSavedCards } from '../api/cards.js';
-import { listBanks } from '../api/auth.js';
-import BankSelect from '../components/ui/BankSelect.jsx';
 import { getUserFriendlyError } from '../lib/utils.js';
 import Button from '../components/ui/Button.jsx';
 import Input from '../components/ui/Input.jsx';
@@ -124,6 +122,7 @@ export default function PublicPayment() {
   const [bankTransferCountdown, setBankTransferCountdown] = useState(0);
   const [checkingBankTransfer, setCheckingBankTransfer] = useState(false);
   const [generatingBankTransfer, setGeneratingBankTransfer] = useState(false);
+  const [bankTransferRecoveryKey, setBankTransferRecoveryKey] = useState('');
   // ussd
   const [ussdBank, setUssdBank] = useState('');
   const [ussdDetails, setUssdDetails] = useState(null); // returned ussd code
@@ -148,15 +147,6 @@ export default function PublicPayment() {
     { code: '035', name: 'Wema Bank (*945#)' },
   ];
 
-  // account debit (debit_ng_account)
-  const [accountForm, setAccountForm] = useState({ account_number: '', account_bank: '', date_of_birth: '' });
-  const [accountStep, setAccountStep] = useState('idle'); // 'idle' | 'submitting' | 'otp' | 'validating'
-  const [accountFlwRef, setAccountFlwRef] = useState('');
-  const [accountTxRef, setAccountTxRef]   = useState('');
-  const [accountOtp, setAccountOtp]       = useState('');
-  const [accountMsg, setAccountMsg]       = useState('');
-  const [banks, setBanks] = useState([]);
-
   // Guest saved-card access: a payer who isn't logged in proves they own a
   // phone number that has saved cards, without a full Qreek login.
   const [guestCardStage, setGuestCardStage] = useState('idle'); // idle | otp_sent | verified
@@ -168,10 +158,6 @@ export default function PublicPayment() {
   useEffect(() => {
     const i = setInterval(() => setNow(Date.now()), 30000);
     return () => clearInterval(i);
-  }, []);
-
-  useEffect(() => {
-    listBanks().then(data => setBanks(data.banks || data || [])).catch(() => {});
   }, []);
 
   // Load Flutterwave Inline SDK once so window.FlutterwaveCheckout() is available.
@@ -193,6 +179,11 @@ export default function PublicPayment() {
       const saved = sessionStorage.getItem(`qreek:bank-transfer:${code}`);
       if (!saved) return;
       const pending = JSON.parse(saved);
+      if (pending?.phase === 'initializing' && pending.idempotency_key) {
+        setBankTransferRecoveryKey(pending.idempotency_key);
+        setForm(current => ({ ...current, ...pending.form }));
+        return;
+      }
       if (!pending?.details?.tx_ref || !pending.expiresAt) {
         sessionStorage.removeItem(`qreek:bank-transfer:${code}`);
         return;
@@ -442,16 +433,40 @@ export default function PublicPayment() {
     if (!_validateCommonFields()) return;
     setPaymentError('');
     setGeneratingBankTransfer(true);
+    const transferStorageKey = `qreek:bank-transfer:${code}`;
+    let idempotencyKey = bankTransferRecoveryKey;
+    if (!idempotencyKey) {
+      try {
+        const savedAttempt = JSON.parse(sessionStorage.getItem(transferStorageKey) || '{}');
+        idempotencyKey = savedAttempt.idempotency_key || crypto.randomUUID();
+      } catch {
+        idempotencyKey = crypto.randomUUID();
+      }
+    }
+    setBankTransferRecoveryKey(idempotencyKey);
+    sessionStorage.setItem(transferStorageKey, JSON.stringify({
+      phase: 'initializing',
+      idempotency_key: idempotencyKey,
+      form,
+    }));
     try {
       const result = await initBankTransfer(code, {
         name: form.name.trim(),
         phone: formatPhoneNumber(form.phone),
         amount: link.is_flexible ? +form.amount : undefined,
         payment_description: form.note.trim(),
+        idempotency_key: idempotencyKey,
       });
-      if (result.already_paid) { setSuccess(true); toast.success('Already paid!'); return; }
+      if (result.already_paid) {
+        sessionStorage.removeItem(transferStorageKey);
+        setBankTransferRecoveryKey('');
+        setSuccess(true);
+        toast.success('Already paid!');
+        return;
+      }
       const expiresAt = Date.now() + (result.expiry_seconds || 1800) * 1000;
       setBankTransferDetails({ ...result, expires_at: expiresAt });
+      setBankTransferRecoveryKey('');
       setBtOtpStep('idle');
       setBtOtp('');
       const secs = result.expiry_seconds || 1800;
@@ -491,121 +506,9 @@ export default function PublicPayment() {
     }
   };
 
-  // ── USSD ───────────────────────────────────────────────────────────────────
-  const handleUssd = async (e) => {
-    e.preventDefault();
-    if (!_validateCommonFields()) return;
-    if (!ussdBank) { toast.error('Select your bank for USSD.'); return; }
-    setPaymentError('');
-    setPaying(true);
-    try {
-      const result = await initUssd(code, {
-        name: form.name.trim(),
-        phone: formatPhoneNumber(form.phone),
-        amount: link.is_flexible ? +form.amount : undefined,
-        payment_description: form.note.trim(),
-        account_bank: ussdBank,
-      });
-      if (result.already_paid) { setSuccess(true); toast.success('Already paid!'); return; }
-      setUssdDetails(result);
-      // Poll status
-      const txRef = result.tx_ref;
-      const pollId = setInterval(async () => {
-        try {
-          const statusData = await getLinkPaymentStatus(code, txRef);
-          const payment = statusData.payment || statusData.transaction || statusData;
-          if (['completed', 'split_settlement', 'processing'].includes(payment?.status) || payment?.payout_status === 'completed') {
-            clearInterval(pollId);
-            setReceipt(payment);
-            setSuccess(true);
-            toast.success('USSD payment received!');
-          }
-        } catch {}
-      }, 5000);
-    } catch (err) {
-      const msg = getUserFriendlyError(err, 'Could not initialise USSD charge.');
-      setPaymentError(msg);
-      toast.error(msg);
-    } finally {
-      setPaying(false);
-    }
-  };
-
   const handlePay = (e) => {
     e?.preventDefault();
     if (payMethod === 'bank_transfer') return handleBankTransfer(e);
-    if (payMethod === 'ussd') return handleUssd(e);
-    if (payMethod === 'bank_account') return accountStep === 'otp' ? handleAccountValidate() : handleAccountInit();
-  };
-
-  const handleAccountInit = async () => {
-    if (!_validateCommonFields()) return;
-    if (!accountForm.account_number.trim() || accountForm.account_number.trim().length !== 10) {
-      return toast.error('Enter a valid 10-digit account number.');
-    }
-    if (!accountForm.account_bank) {
-      return toast.error('Select your bank.');
-    }
-    const dobRaw = accountForm.date_of_birth.trim();
-    if (!dobRaw) return toast.error('Enter your date of birth.');
-    // convert YYYY-MM-DD (native date input) → DD-MM-YYYY (Flutterwave format)
-    const [yr, mo, dy] = dobRaw.split('-');
-    if (!yr || !mo || !dy) return toast.error('Enter a valid date of birth.');
-    const dob = `${dy}-${mo}-${yr}`;
-
-    setPaymentError('');
-    setAccountStep('submitting');
-    try {
-      const result = await initAccountCharge(code, {
-        name: form.name.trim(),
-        phone: formatPhoneNumber(form.phone),
-        account_number: accountForm.account_number.trim(),
-        account_bank: accountForm.account_bank,
-        date_of_birth: dob,
-        amount: link.is_flexible ? +form.amount : undefined,
-        payment_description: form.note.trim(),
-      });
-      if (result.already_paid) { setSuccess(true); toast.success('Already paid!'); return; }
-      if (result.auth_model === 'internet_banking' && result.redirect_url) {
-        sessionStorage.setItem(`qreek:flw:${code}`, result.tx_ref);
-        window.location.assign(result.redirect_url);
-        return;
-      }
-      setAccountTxRef(result.tx_ref);
-      setAccountFlwRef(result.flw_ref);
-      setAccountMsg(result.message || 'Enter the OTP sent to your phone.');
-      setAccountStep('otp');
-    } catch (err) {
-      const raw = getUserFriendlyError(err, 'Could not initiate account charge.');
-      const isBankUnsupported = raw.toLowerCase().includes('not support') || raw.toLowerCase().includes('not allowed') || raw.toLowerCase().includes('bank transfer');
-      setPaymentError(isBankUnsupported
-        ? 'Your bank does not support direct account debit. Use Bank Transfer or USSD instead.'
-        : raw);
-      toast.error(isBankUnsupported ? 'Bank not supported for this method.' : raw);
-      setAccountStep('idle');
-    }
-  };
-
-  const handleAccountValidate = async () => {
-    if (!accountOtp.trim()) return toast.error('Enter the OTP sent to your phone.');
-    setPaymentError('');
-    setAccountStep('validating');
-    try {
-      const result = await validateAccountCharge(code, {
-        tx_ref: accountTxRef,
-        flw_ref: accountFlwRef,
-        otp: accountOtp.trim(),
-      });
-      const payment = result.payment || result.transaction || result;
-      setReceipt(payment);
-      setSuccess(true);
-      toast.success('Payment received!');
-    } catch (err) {
-      const msg = getUserFriendlyError(err, 'OTP did not match. Try again.');
-      setPaymentError(msg);
-      toast.error(msg);
-      setAccountStep('otp');
-    }
   };
 
   const handlePayWithInline = async () => {
@@ -1065,11 +968,11 @@ export default function PublicPayment() {
                     value={form.amount}
                     onChange={e => setForm({...form, amount: cleanAmountInput(e.target.value)})}
                     placeholder="0.00"
-                    style={{ paddingLeft: '2.2rem', fontSize: '1.5rem', fontWeight: 800, textAlign: 'center', background: 'transparent', border: 'none', borderBottom: '2px solid var(--border)' }}
+                    style={{ paddingLeft: '2.2rem', fontSize: '1.1rem', fontWeight: 700, textAlign: 'center', background: 'transparent', border: 'none', borderBottom: '2px solid var(--border)' }}
                   />
                 </div>
               ) : (
-                <div style={{ fontSize: '2rem', fontWeight: 900, color: 'var(--teal)', fontFamily: 'var(--font-mono)' }}>{FMT(link.amount)}</div>
+                <div style={{ fontSize: '1.35rem', fontWeight: 700, color: 'var(--teal)', fontFamily: 'var(--font-mono)' }}>{FMT(link.amount)}</div>
               )}
               {(link.is_flexible ? +form.amount : link.amount) > 0 && (
                 <div style={{ marginTop: '0.75rem', fontSize: '0.78rem', color: 'var(--text-3)' }}>
@@ -1170,15 +1073,15 @@ export default function PublicPayment() {
                 {(() => {
                   const hasSavedCards = savedCards.length > 0 && (isAuthenticated || guestCardStage === 'verified');
                   const tabs = hasSavedCards
-                    ? [{ id: 'bank_account', label: 'Bank Account' }, { id: 'bank_transfer', label: 'Bank Transfer' }, { id: 'ussd', label: 'USSD' }]
-                    : [{ id: 'card', label: 'Card' }, { id: 'bank_account', label: 'Bank Account' }, { id: 'bank_transfer', label: 'Bank Transfer' }, { id: 'ussd', label: 'USSD' }];
+                    ? [{ id: 'bank_transfer', label: 'Bank Transfer' }]
+                    : [{ id: 'card', label: 'Card' }, { id: 'bank_transfer', label: 'Bank Transfer' }];
                   return (
                     <div style={{ display: 'grid', gridTemplateColumns: `repeat(${tabs.length},1fr)`, gap: '0.4rem', marginBottom: '1rem' }}>
                       {tabs.map(m => (
                         <button
                           key={m.id}
                           type="button"
-                          onClick={() => { setPayMethod(m.id); setPaymentError(''); setBankTransferDetails(null); setUssdDetails(null); setCardStep('form'); setBtOtpStep('idle'); setBtOtp(''); setAccountStep('idle'); setAccountOtp(''); setAccountForm({ account_number: '', account_bank: '', date_of_birth: '' }); }}
+                          onClick={() => { setPayMethod(m.id); setPaymentError(''); setBankTransferDetails(null); setCardStep('form'); setBtOtpStep('idle'); setBtOtp(''); }}
                           style={{
                             padding: '0.55rem 0.5rem',
                             borderRadius: 'var(--radius)',
@@ -1214,106 +1117,6 @@ export default function PublicPayment() {
                   </div>
                 )}
 
-                {/* ── Bank Account tab (direct debit — debit_ng_account) ── */}
-                {payMethod === 'bank_account' && accountStep !== 'otp' && accountStep !== 'validating' && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-                    {paymentError && paymentError.toLowerCase().includes('bank transfer') && (
-                      <div style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: '0.85rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                        <div style={{ fontSize: '0.82rem', color: 'var(--text-2)', fontWeight: 600 }}>
-                          This bank isn't supported for direct account debit yet.
-                        </div>
-                        <div style={{ fontSize: '0.78rem', color: 'var(--text-3)', lineHeight: 1.5 }}>
-                          Direct debit works with Zenith Bank, First Bank, GTBank, UBA and a few others. For Access Bank, OPay and other banks, use one of these instead — both work without opening your banking app:
-                        </div>
-                        <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
-                          <button
-                            type="button"
-                            onClick={() => { setPayMethod('ussd'); setPaymentError(''); }}
-                            style={{ background: 'var(--teal)', color: 'var(--text-inv)', border: 'none', borderRadius: 'var(--radius)', padding: '0.5rem 1rem', fontSize: '0.82rem', fontWeight: 700, cursor: 'pointer' }}
-                          >
-                            USSD — dial a code (18 banks, no app) →
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => { setPayMethod('bank_transfer'); setPaymentError(''); }}
-                            style={{ background: 'var(--surface-2)', color: 'var(--text-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: '0.5rem 1rem', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer' }}
-                          >
-                            Bank Transfer
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                    <Input
-                      label="Your account number"
-                      value={accountForm.account_number}
-                      onChange={e => setAccountForm(f => ({ ...f, account_number: e.target.value.replace(/\D/g, '').slice(0, 10) }))}
-                      placeholder="10-digit account number"
-                      inputMode="numeric"
-                    />
-                    <BankSelect
-                      label="Your bank"
-                      banks={banks}
-                      value={accountForm.account_bank}
-                      onChange={code => setAccountForm(f => ({ ...f, account_bank: code }))}
-                      placeholder="Select your bank"
-                    />
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.4rem' }}>
-                        Date of birth <span style={{ color: 'var(--text-3)', fontWeight: 400 }}>(used to verify your account)</span>
-                      </label>
-                      <input
-                        type="date"
-                        value={accountForm.date_of_birth}
-                        onChange={e => setAccountForm(f => ({ ...f, date_of_birth: e.target.value }))}
-                        max={new Date(Date.now() - 18 * 365.25 * 86400000).toISOString().split('T')[0]}
-                        style={{ width: '100%', padding: '0.65rem 0.85rem', borderRadius: 'var(--radius)', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: '0.88rem', boxSizing: 'border-box' }}
-                      />
-                    </div>
-                    <Button
-                      type="button"
-                      onClick={handleAccountInit}
-                      disabled={accountStep === 'submitting'}
-                      style={{ width: '100%', justifyContent: 'center', height: 52, fontSize: '1.05rem' }}
-                    >
-                      {accountStep === 'submitting' ? 'Initiating payment…' : `Pay ${FMT(link.is_flexible ? +form.amount || 0 : link.amount)}`}
-                    </Button>
-                    <div style={{ fontSize: '0.78rem', color: 'var(--text-3)', textAlign: 'center', lineHeight: 1.5 }}>
-                      An OTP is sent to the phone number registered on your bank account to authorise the debit. Supported banks include Zenith Bank, First Bank, GTBank and UBA. Access Bank and OPay are not yet supported — use USSD or Bank Transfer instead.
-                    </div>
-                  </div>
-                )}
-
-                {payMethod === 'bank_account' && (accountStep === 'otp' || accountStep === 'validating') && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-                    <div style={{ background: 'var(--teal-faint)', border: '1px solid var(--teal-border)', borderRadius: 'var(--radius)', padding: '0.85rem', fontSize: '0.82rem', color: 'var(--text-2)', lineHeight: 1.6 }}>
-                      {accountMsg}
-                    </div>
-                    <Input
-                      label="OTP"
-                      value={accountOtp}
-                      onChange={e => setAccountOtp(e.target.value.replace(/\D/g, '').slice(0, 8))}
-                      placeholder="Enter OTP"
-                      inputMode="numeric"
-                      autoFocus
-                    />
-                    <Button
-                      type="button"
-                      onClick={handleAccountValidate}
-                      disabled={accountStep === 'validating'}
-                      style={{ width: '100%', justifyContent: 'center', height: 52, fontSize: '1.05rem' }}
-                    >
-                      {accountStep === 'validating' ? 'Verifying…' : 'Confirm payment'}
-                    </Button>
-                    <button
-                      type="button"
-                      onClick={() => { setAccountStep('idle'); setAccountOtp(''); setPaymentError(''); }}
-                      style={{ background: 'none', border: 'none', color: 'var(--text-3)', fontSize: '0.78rem', cursor: 'pointer', textAlign: 'center' }}
-                    >
-                      ← Change account details
-                    </button>
-                  </div>
-                )}
-
                 {/* ── Bank Transfer tab ────────────────────────────────── */}
                 {payMethod === 'bank_transfer' && !bankTransferDetails && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
@@ -1323,7 +1126,7 @@ export default function PublicPayment() {
                       disabled={generatingBankTransfer}
                       style={{ width: '100%', justifyContent: 'center', height: 52, fontSize: '1.05rem' }}
                     >
-                      {generatingBankTransfer ? 'Generating account…' : 'Get account number'}
+                      {generatingBankTransfer ? 'Generating account…' : bankTransferRecoveryKey ? 'Resume account request' : 'Get account number'}
                     </Button>
                   </div>
                 )}
@@ -1335,9 +1138,9 @@ export default function PublicPayment() {
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                         {[
                           ['Bank', bankTransferDetails.account_bank || '—'],
-                          ['Account name', bankTransferDetails.account_name || 'Qreek Pay'],
+                          ['Transfer note', bankTransferDetails.transfer_note || '—'],
                           ['Account number', bankTransferDetails.account_number || '—'],
-                          ['Amount', FMT(bankTransferDetails.checkout_amount)],
+                          ['Amount', FMT(bankTransferDetails.transfer_amount || bankTransferDetails.checkout_amount)],
                         ].map(([label, val]) => (
                           <div key={label} style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', borderBottom: '1px solid rgba(0,212,170,0.15)', paddingBottom: '0.4rem' }}>
                             <span style={{ fontSize: '0.78rem', color: 'var(--text-3)' }}>{label}</span>
@@ -1361,59 +1164,12 @@ export default function PublicPayment() {
                     >
                       {checkingBankTransfer ? 'Checking payment…' : 'I have sent the money — check payment'}
                     </Button>
-                    <button type="button" onClick={() => { setBankTransferDetails(null); sessionStorage.removeItem(`qreek:bank-transfer:${code}`); }} style={{ background: 'none', border: 'none', color: 'var(--text-3)', fontSize: '0.78rem', cursor: 'pointer', textAlign: 'center' }}>
-                      Generate a new account number
+                    <button type="button" onClick={() => { setBankTransferDetails(null); setBankTransferRecoveryKey(''); sessionStorage.removeItem(`qreek:bank-transfer:${code}`); }} style={{ background: 'none', border: 'none', color: 'var(--text-3)', fontSize: '0.78rem', cursor: 'pointer', textAlign: 'center' }}>
+                      Start a new transfer
                     </button>
                   </div>
                 )}
 
-                {/* ── USSD tab ─────────────────────────────────────────── */}
-                {payMethod === 'ussd' && !ussdDetails && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-                    <div style={{ background: 'var(--teal-faint)', border: '1px solid var(--teal-border)', borderRadius: 'var(--radius)', padding: '0.65rem 0.85rem', fontSize: '0.78rem', color: 'var(--teal)', lineHeight: 1.5 }}>
-                      No internet or banking app needed — just dial a code on your phone. Covers 18 banks including Access Bank, GTBank, Zenith, UBA and First Bank.
-                    </div>
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.4rem' }}>Your bank</label>
-                      <select
-                        value={ussdBank}
-                        onChange={e => setUssdBank(e.target.value)}
-                        style={{ width: '100%', padding: '0.65rem 0.85rem', borderRadius: 'var(--radius)', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: '0.88rem' }}
-                      >
-                        <option value="">Select your bank…</option>
-                        {USSD_BANKS.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}
-                      </select>
-                    </div>
-                    <Button
-                      type="button"
-                      onClick={handleUssd}
-                      disabled={paying || !ussdBank}
-                      style={{ width: '100%', justifyContent: 'center', height: 52, fontSize: '1.05rem' }}
-                    >
-                      {paying ? 'Generating code…' : 'Get USSD code'}
-                    </Button>
-                  </div>
-                )}
-
-                {payMethod === 'ussd' && ussdDetails && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-                    <div style={{ background: 'var(--teal-faint)', border: '1px solid var(--teal-border)', borderRadius: 'var(--radius-lg)', padding: '1.25rem', textAlign: 'center' }}>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--teal)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.75rem' }}>Dial this code on your phone</div>
-                      <div style={{ fontFamily: 'var(--font-mono)', fontSize: '1.6rem', fontWeight: 900, letterSpacing: '0.08em', color: 'var(--teal)', marginBottom: '0.5rem' }}>
-                        {ussdDetails.payment_code || ussdDetails.note || '—'}
-                      </div>
-                      <div style={{ fontSize: '0.8rem', color: 'var(--text-3)' }}>
-                        Dial the code, follow the prompts, and enter your bank PIN to confirm {FMT(ussdDetails.checkout_amount)}.
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'var(--surface-2)', borderRadius: 'var(--radius)', padding: '0.65rem 0.85rem', fontSize: '0.8rem', color: 'var(--text-2)' }}>
-                      <Spinner size={14} /> Waiting for USSD confirmation…
-                    </div>
-                    <button type="button" onClick={() => setUssdDetails(null)} style={{ background: 'none', border: 'none', color: 'var(--text-3)', fontSize: '0.78rem', cursor: 'pointer', textAlign: 'center' }}>
-                      ← Try a different bank
-                    </button>
-                  </div>
-                )}
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', opacity: 0.6 }}>

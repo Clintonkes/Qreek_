@@ -23,7 +23,7 @@ const NAV_MAIN = [
 ];
 
 const NAV_ENTERPRISE = [
-  { to: null, icon: Buildings, label: 'Enterprise', comingSoon: true },
+  { to: '/enterprise', icon: Buildings, label: 'Enterprise' },
 ];
 
 const NAV_BOTTOM = [

@@ -28,6 +28,12 @@ const Pools = lazy(() => import('./pages/Pools.jsx'));
 const PoolDetail = lazy(() => import('./pages/PoolDetail.jsx'));
 const Settings = lazy(() => import('./pages/Settings.jsx'));
 const PayrollCheckoutReturn = lazy(() => import('./pages/PayrollCheckoutReturn.jsx'));
+const Enterprise = lazy(() => import('./pages/Enterprise.jsx'));
+const CompanySetup = lazy(() => import('./pages/CompanySetup.jsx'));
+const EmployeeList = lazy(() => import('./pages/EmployeeList.jsx'));
+const PayrollRuns = lazy(() => import('./pages/PayrollRuns.jsx'));
+const PayrollRunCreate = lazy(() => import('./pages/PayrollRunCreate.jsx'));
+const PayrollRunDetail = lazy(() => import('./pages/PayrollRunDetail.jsx'));
 const PaymentLinks = lazy(() => import('./pages/PaymentLinks.jsx'));
 const LinkSettlements = lazy(() => import('./pages/LinkSettlements.jsx'));
 const PublicPayment = lazy(() => import('./pages/PublicPayment.jsx'));
@@ -136,13 +142,13 @@ export default function App() {
                 <Route path="/family"                    element={<FamilyRedirect />} />
                 <Route path="/family/:familyId"          element={<FamilyRedirect />} />
                 <Route path="/settings"                  element={<Settings />} />
-                <Route path="/enterprise"                element={<EnterpriseComingSoon />} />
-                <Route path="/enterprise/:businessId"   element={<EnterpriseComingSoon />} />
-                <Route path="/enterprise/setup"          element={<EnterpriseComingSoon />} />
-                <Route path="/enterprise/employees"      element={<EnterpriseComingSoon />} />
-                <Route path="/enterprise/payroll"        element={<EnterpriseComingSoon />} />
-                <Route path="/enterprise/payroll/run"    element={<EnterpriseComingSoon />} />
-                <Route path="/enterprise/payroll/:runId" element={<EnterpriseComingSoon />} />
+                <Route path="/enterprise"                element={<Enterprise />} />
+                <Route path="/enterprise/:businessId"   element={<Enterprise />} />
+                <Route path="/enterprise/setup"          element={<CompanySetup />} />
+                <Route path="/enterprise/employees"      element={<EmployeeList />} />
+                <Route path="/enterprise/payroll"        element={<PayrollRuns />} />
+                <Route path="/enterprise/payroll/run"    element={<PayrollRunCreate />} />
+                <Route path="/enterprise/payroll/:runId" element={<PayrollRunDetail />} />
                 <Route path="/enterprise/payroll/:runId/checkout/return" element={<PayrollCheckoutReturn />} />
                 <Route path="/payment-links"             element={<PaymentLinks />} />
                 <Route path="/payment-links/:linkId/settlements" element={<LinkSettlements />} />
