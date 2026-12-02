@@ -1135,9 +1135,15 @@ export default function PublicPayment() {
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
                     <div style={{ background: 'var(--teal-faint)', border: '1px solid var(--teal-border)', borderRadius: 'var(--radius-lg)', padding: '1.25rem' }}>
                       <div style={{ fontSize: '0.75rem', color: 'var(--teal)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.75rem' }}>Transfer to this account</div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', background: 'var(--surface)', border: '1px solid var(--teal-border)', borderRadius: 'var(--radius)', padding: '0.85rem 1rem', marginBottom: '0.85rem' }}>
+                        <Bank size={22} weight="fill" color="var(--teal)" />
+                        <div>
+                          <div style={{ color: 'var(--text-3)', fontSize: '0.68rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.15rem' }}>Bank name</div>
+                          <strong style={{ display: 'block', color: 'var(--text)', fontSize: '1rem', lineHeight: 1.35 }}>{bankTransferDetails.account_bank || 'Bank details unavailable'}</strong>
+                        </div>
+                      </div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                         {[
-                          ['Bank', bankTransferDetails.account_bank || '—'],
                           ['Transfer note', bankTransferDetails.transfer_note || '—'],
                           ['Account number', bankTransferDetails.account_number || '—'],
                           ['Amount', FMT(bankTransferDetails.transfer_amount || bankTransferDetails.checkout_amount)],
