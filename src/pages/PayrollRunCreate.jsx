@@ -1,14 +1,14 @@
 // PayrollRunCreate.jsx assembles a payroll batch, previews totals, and hands off execution.
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowLeft, ArrowRight, Warning, CheckCircle, Lock, CreditCard, Gear, Eye, EyeSlash } from 'phosphor-react';
+import { ArrowLeft, ArrowRight, Warning, CheckCircle, Lock, CreditCard, Bank, Gear, Eye, EyeSlash, Clock } from 'phosphor-react';
 import AppShell from '../components/layout/AppShell.jsx';
 import Button from '../components/ui/Button.jsx';
 import Input from '../components/ui/Input.jsx';
 import Spinner from '../components/ui/Spinner.jsx';
-import { getEmployees, createPayrollRun, createPayrollCheckout, executePayrollRun, hasCompanyPaymentPin } from '../api/payroll.js';
+import { getEmployees, createPayrollRun, createPayrollCheckout, initPayrollBankTransfer, getPayrollCheckoutStatus, confirmPayrollCheckout, hasCompanyPaymentPin } from '../api/payroll.js';
 import { feePercent, QREEK_FEES } from '../lib/payments.js';
 
 const FMT = v => `₦${(v || 0).toLocaleString('en-NG', { maximumFractionDigits: 0 })}`;
@@ -64,17 +64,96 @@ export default function PayrollRunCreate() {
   const [building,    setBuilding]   = useState(false);
   const [pin,         setPin]        = useState('');
   const [executing,   setExecuting]  = useState(false);
-  const [done,        setDone]       = useState(false);
   const [selectAll,   setSelectAll]  = useState(true);
   const [pinExists,   setPinExists]  = useState(true);
   const [showPin,     setShowPin]    = useState(false);
+  const [paymentConfig, setPaymentConfig] = useState(null);
+  const [paymentStarted, setPaymentStarted] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState('card');
+  const [bankTransferDetails, setBankTransferDetails] = useState(null);
+  const [bankTransferCountdown, setBankTransferCountdown] = useState(0);
+  const [checkoutError, setCheckoutError] = useState('');
+  const [checkingPayment, setCheckingPayment] = useState(false);
+  const [flutterwaveReady, setFlutterwaveReady] = useState(typeof window !== 'undefined' && !!window.FlutterwaveCheckout);
+
+  const pendingCheckoutKey = 'qreek:pending_payroll_checkout';
 
   useEffect(() => {
     getEmployees({ active_only: true })
       .then(d => { setEmployees(d.employees || []); setSelected((d.employees || []).map(e => e.id)); })
       .finally(() => setLoading(false));
     hasCompanyPaymentPin().then(r => setPinExists(r.has_payment_pin)).catch(() => {});
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(pendingCheckoutKey) || 'null');
+      if (saved?.run?.id && saved?.paymentConfig?.tx_ref) {
+        setRun(saved.run);
+        setPreview(saved.preview || []);
+        setPaymentConfig(saved.paymentConfig);
+        setBankTransferDetails(saved.bankTransferDetails || null);
+        setPaymentStarted(!!saved.paymentStarted || !!saved.bankTransferDetails);
+        setPaymentMethod(saved.paymentMethod || (saved.bankTransferDetails ? 'bank_transfer' : 'card'));
+        setStep(2);
+      }
+    } catch {
+      sessionStorage.removeItem(pendingCheckoutKey);
+    }
   }, []);
+
+  useEffect(() => {
+    if (window.FlutterwaveCheckout) { setFlutterwaveReady(true); return; }
+    let script = document.getElementById('flw-inline-sdk');
+    const onLoad = () => setFlutterwaveReady(!!window.FlutterwaveCheckout);
+    if (!script) {
+      script = document.createElement('script');
+      script.id = 'flw-inline-sdk';
+      script.src = 'https://checkout.flutterwave.com/v3.js';
+      script.async = true;
+      document.body.appendChild(script);
+    }
+    script.addEventListener('load', onLoad);
+    return () => script.removeEventListener('load', onLoad);
+  }, []);
+
+  useEffect(() => {
+    if (!bankTransferDetails?.expires_at) return;
+    const expiresAt = new Date(bankTransferDetails.expires_at).getTime();
+    const update = () => setBankTransferCountdown(Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000)));
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [bankTransferDetails]);
+
+  useEffect(() => {
+    const txRef = paymentConfig?.tx_ref;
+    if (!run?.id || !txRef || step !== 2 || !paymentStarted) return;
+    let inFlight = false;
+    const poll = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const result = await getPayrollCheckoutStatus(run.id, txRef);
+        const payment = result.payment || result;
+        if (payment.status === 'completed') {
+          sessionStorage.removeItem(pendingCheckoutKey);
+          setStep(3);
+        } else if (payment.status === 'failed') {
+          sessionStorage.removeItem(pendingCheckoutKey);
+          setCheckoutError('This payment attempt was not completed. Confirm your PIN again to start a new attempt.');
+          setPaymentConfig(null);
+          setPaymentStarted(false);
+          setBankTransferDetails(null);
+          setPaymentMethod('card');
+        }
+      } catch {
+        // Keep the Qreek checkout open; the next poll can recover.
+      } finally {
+        inFlight = false;
+      }
+    };
+    poll();
+    const timer = window.setInterval(poll, 5000);
+    return () => window.clearInterval(timer);
+  }, [paymentConfig?.tx_ref, paymentStarted, run?.id, step]);
 
   const toggleEmp = (id) => setSelected(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
   const toggleAll = () => { setSelectAll(!selectAll); setSelected(!selectAll ? employees.map(e => e.id) : []); };
@@ -99,19 +178,123 @@ export default function PayrollRunCreate() {
     if (!pin || pin.length < 4) { toast.error('Enter your PIN.'); return; }
     if (!run) return;
     setExecuting(true);
+    setCheckoutError('');
     try {
-      const { checkout_url } = await createPayrollCheckout(run.id, { pin });
-      if (checkout_url) {
-        sessionStorage.setItem('qreek:pending_payroll_run', run.id);
-        window.location.assign(checkout_url);
-        return;
-      } else {
-        toast.error('No checkout URL returned.');
+      const result = await createPayrollCheckout(run.id, { pin });
+      if (!result.payment_config?.tx_ref || !result.payment_config?.public_key) {
+        throw new Error('Qreek could not prepare the payment checkout.');
       }
+      setPaymentConfig(result.payment_config);
+      setPin('');
+      sessionStorage.setItem(pendingCheckoutKey, JSON.stringify({
+        run,
+        preview,
+        paymentConfig: result.payment_config,
+        bankTransferDetails: null,
+        paymentStarted: false,
+      }));
     } catch (err) {
-      toast.error(err.response?.data?.detail || 'Incorrect PIN or checkout failed.');
+      const message = err.response?.data?.detail || err.message || 'Incorrect PIN or checkout failed.';
+      setCheckoutError(message);
+      toast.error(message);
     } finally {
       setExecuting(false);
+    }
+  };
+
+  const handleStartCardPayment = () => {
+    if (!paymentConfig?.tx_ref || paymentStarted) return;
+    if (!window.FlutterwaveCheckout) {
+      const message = 'Card checkout is still loading. Please try again shortly.';
+      setCheckoutError(message);
+      toast.error(message);
+      return;
+    }
+    setCheckoutError('');
+    setExecuting(true);
+    setPaymentStarted(true);
+    sessionStorage.setItem(pendingCheckoutKey, JSON.stringify({ run, preview, paymentConfig, bankTransferDetails, paymentStarted: true, paymentMethod: 'card' }));
+    try {
+      window.FlutterwaveCheckout({
+        ...paymentConfig,
+        payment_options: 'card',
+        callback: async (response) => {
+          if (!['successful', 'completed'].includes(String(response?.status || '').toLowerCase()) || !response?.transaction_id) {
+            setExecuting(false);
+            setCheckoutError('Card payment was not completed. Check the payment status before starting another attempt.');
+            return;
+          }
+          setCheckingPayment(true);
+          try {
+            await confirmPayrollCheckout(run.id, {
+              tx_ref: response.tx_ref || paymentConfig.tx_ref,
+              transaction_id: response.transaction_id,
+              status: response.status,
+            });
+            sessionStorage.removeItem(pendingCheckoutKey);
+            setStep(3);
+          } catch (err) {
+            const message = err.response?.data?.detail || 'We are still verifying the card payment. The checkout will keep checking automatically.';
+            setCheckoutError(message);
+            toast.error(message);
+          } finally {
+            setCheckingPayment(false);
+            setExecuting(false);
+          }
+        },
+        onclose: () => {
+          setExecuting(false);
+          setCheckoutError('Card checkout closed. Qreek is checking whether the payment completed.');
+        },
+      });
+    } catch (err) {
+      setExecuting(false);
+      setCheckoutError(err.message || 'Could not open card checkout.');
+    }
+  };
+
+  const handleStartBankTransfer = async () => {
+    if (!paymentConfig?.tx_ref || !run?.id) return;
+    setExecuting(true);
+    setCheckoutError('');
+    setPaymentMethod('bank_transfer');
+    setPaymentStarted(true);
+    sessionStorage.setItem(pendingCheckoutKey, JSON.stringify({ run, preview, paymentConfig, bankTransferDetails, paymentStarted: true, paymentMethod: 'bank_transfer' }));
+    try {
+      const details = await initPayrollBankTransfer(run.id, paymentConfig.tx_ref);
+      if (details.already_paid) {
+        sessionStorage.removeItem(pendingCheckoutKey);
+        setStep(3);
+        return;
+      }
+      setBankTransferDetails(details);
+      setPaymentStarted(true);
+      sessionStorage.setItem(pendingCheckoutKey, JSON.stringify({ run, preview, paymentConfig, bankTransferDetails: details, paymentStarted: true }));
+    } catch (err) {
+      const message = err.response?.data?.detail || 'Could not prepare the bank transfer. Please try again.';
+      setCheckoutError(message);
+      toast.error(message);
+    } finally {
+      setExecuting(false);
+    }
+  };
+
+  const handleCheckPayrollPayment = async () => {
+    if (!run?.id || !paymentConfig?.tx_ref) return;
+    setCheckingPayment(true);
+    try {
+      const result = await getPayrollCheckoutStatus(run.id, paymentConfig.tx_ref);
+      const payment = result.payment || result;
+      if (payment.status === 'completed') {
+        sessionStorage.removeItem(pendingCheckoutKey);
+        setStep(3);
+      } else {
+        toast('Payment has not been confirmed yet. We will keep checking.');
+      }
+    } catch (err) {
+      setCheckoutError(err.response?.data?.detail || 'Could not check this payment yet.');
+    } finally {
+      setCheckingPayment(false);
     }
   };
 
@@ -123,7 +306,7 @@ export default function PayrollRunCreate() {
     <AppShell title="New payroll run">
       <div style={{ maxWidth: 720, margin: '0 auto' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '2rem' }}>
-          {step > 0 && step < 3 && (
+          {step > 0 && step < 3 && !(step === 2 && paymentConfig) && (
             <button onClick={() => setStep(s => s - 1)} style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: '0.5rem', cursor: 'pointer', color: 'var(--text-2)', display: 'flex' }}>
               <ArrowLeft size={18} />
             </button>
@@ -131,7 +314,7 @@ export default function PayrollRunCreate() {
           <div>
             <h1 style={{ fontSize: '1.4rem' }}>New payroll run</h1>
             <div style={{ display: 'flex', gap: '0', marginTop: '0.5rem' }}>
-              {['Period', 'Employees', 'Review', 'Done'].map((lbl, i) => (
+              {['Period', 'Employees', paymentConfig ? 'Checkout' : 'Review', 'Done'].map((lbl, i) => (
                 <div key={i} style={{ display: 'flex', alignItems: 'center' }}>
                   <div style={{ fontSize: '0.75rem', fontFamily: 'var(--font-display)', color: i <= step ? 'var(--teal)' : 'var(--text-3)', fontWeight: i === step ? 700 : 400 }}>{lbl}</div>
                   {i < 3 && <div style={{ width: 24, height: 1, background: i < step ? 'var(--teal)' : 'var(--border)', margin: '0 0.4rem' }} />}
@@ -199,9 +382,10 @@ export default function PayrollRunCreate() {
             </motion.div>
           )}
 
-          {step === 2 && run && (
+          {step === 2 && run && !paymentConfig && (
             <motion.div key="s2" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
               <h2 style={{ fontSize: '1rem', color: 'var(--text-2)', marginBottom: '1rem' }}>Step 3: Review &amp; confirm</h2>
+              {checkoutError && <div role="alert" style={{ padding: '0.8rem 1rem', marginBottom: '1rem', borderRadius: 'var(--radius)', color: 'var(--text)', background: 'var(--red-faint)', border: '1px solid rgba(255,71,87,0.25)', fontSize: '0.84rem' }}>{checkoutError}</div>}
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem', marginBottom: '1.25rem' }}>
                 {[['Total gross', FMT(totalGross), 'var(--text)'], [`Fee (${feePercent(QREEK_FEES.payroll)})`, FMT(totalFee), 'var(--red)'], ['Employees receive', FMT(totalNet), 'var(--teal)']].map(([l, v, c]) => (
@@ -244,7 +428,7 @@ export default function PayrollRunCreate() {
                 </div>
                 <h3 style={{ fontSize: '1.05rem', fontWeight: 700, marginBottom: '0.4rem' }}>Authorise payroll</h3>
                 <p style={{ fontSize: '0.83rem', color: 'var(--text-2)', lineHeight: 1.6, maxWidth: 320, margin: '0 auto 1.75rem' }}>
-                  Enter your payroll PIN to verify this run and proceed to Flutterwave checkout.
+                  Enter your payroll PIN to open secure payment options on Qreek.
                 </p>
                 <div style={{ position: 'relative', maxWidth: 280, margin: '0 auto 1.25rem' }}>
                   <input
@@ -286,7 +470,7 @@ export default function PayrollRunCreate() {
                   disabled={executing || pin.length < 4}
                   style={{ width: '100%', maxWidth: 280, display: 'block', margin: '0 auto', height: 50, fontSize: '0.95rem' }}
                 >
-                  {executing ? <><Spinner size={16} /> Verifying…</> : <>Pay {FMT(run.total_gross)} with Flutterwave</>}
+                  {executing ? <><Spinner size={16} /> Verifying…</> : <>Continue to Qreek checkout</>}
                 </Button>
                 <div style={{ marginTop: '1.25rem', fontSize: '0.76rem', color: 'var(--text-3)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}>
                   <Warning size={13} color="var(--amber)" />
@@ -297,12 +481,90 @@ export default function PayrollRunCreate() {
             </motion.div>
           )}
 
+          {step === 2 && run && paymentConfig && (
+            <motion.div key="qreek-checkout" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
+              <h2 style={{ fontSize: '1rem', color: 'var(--text-2)', marginBottom: '0.5rem' }}>Secure Qreek checkout</h2>
+              <p style={{ fontSize: '0.84rem', color: 'var(--text-3)', marginBottom: '1rem' }}>Choose how to pay for this payroll run. Your employees are paid after Flutterwave confirms the funds.</p>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1rem 1.15rem', background: 'var(--surface-2)', borderRadius: 'var(--radius)', marginBottom: '1rem' }}>
+                <span style={{ color: 'var(--text-2)', fontSize: '0.86rem' }}>Total to pay</span>
+                <strong style={{ fontFamily: 'var(--font-mono)', fontSize: '1.1rem' }}>{FMT(paymentConfig.amount)}</strong>
+              </div>
+
+              {checkoutError && (
+                <div role="alert" style={{ padding: '0.8rem 1rem', marginBottom: '1rem', borderRadius: 'var(--radius)', color: 'var(--text)', background: 'var(--red-faint)', border: '1px solid rgba(255,71,87,0.25)', fontSize: '0.84rem' }}>{checkoutError}</div>
+              )}
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.85rem' }}>
+                <button
+                  type="button"
+                  onClick={() => { setPaymentMethod('card'); handleStartCardPayment(); }}
+                  disabled={executing || checkingPayment || !flutterwaveReady || paymentStarted}
+                  style={{ textAlign: 'left', padding: '1rem', borderRadius: 'var(--radius-lg)', border: `1px solid ${paymentMethod === 'card' ? 'var(--teal)' : 'var(--border)'}`, background: 'var(--surface)', color: 'var(--text)', cursor: executing || !flutterwaveReady ? 'wait' : 'pointer' }}
+                >
+                  <CreditCard size={22} color="var(--teal)" weight="fill" />
+                  <strong style={{ display: 'block', marginTop: '0.55rem' }}>Debit or credit card</strong>
+                  <span style={{ display: 'block', marginTop: '0.25rem', fontSize: '0.77rem', color: 'var(--text-3)' }}>{paymentStarted && paymentMethod === 'card' ? 'Payment started. Qreek is checking the result.' : flutterwaveReady ? 'Pay securely in the Qreek checkout modal.' : 'Loading secure card checkout…'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('bank_transfer')}
+                  disabled={executing || checkingPayment || (paymentStarted && paymentMethod !== 'bank_transfer')}
+                  style={{ textAlign: 'left', padding: '1rem', borderRadius: 'var(--radius-lg)', border: `1px solid ${paymentMethod === 'bank_transfer' ? 'var(--teal)' : 'var(--border)'}`, background: 'var(--surface)', color: 'var(--text)', cursor: 'pointer' }}
+                >
+                  <Bank size={22} color="var(--teal)" weight="fill" />
+                  <strong style={{ display: 'block', marginTop: '0.55rem' }}>Bank transfer</strong>
+                  <span style={{ display: 'block', marginTop: '0.25rem', fontSize: '0.77rem', color: 'var(--text-3)' }}>Get a Flutterwave transfer account and pay from your banking app.</span>
+                </button>
+              </div>
+
+              {paymentMethod === 'bank_transfer' && !bankTransferDetails && (
+                <div style={{ marginTop: '1rem' }}>
+                  <Button onClick={handleStartBankTransfer} disabled={executing || checkingPayment} style={{ width: '100%', justifyContent: 'center', minHeight: 48 }}>
+                    {executing ? <><Spinner size={16} /> Preparing account…</> : 'Get bank account details'}
+                  </Button>
+                </div>
+              )}
+
+              {paymentMethod === 'bank_transfer' && bankTransferDetails && (
+                <div style={{ marginTop: '1rem', padding: '1rem', background: 'var(--teal-faint)', border: '1px solid var(--teal-border)', borderRadius: 'var(--radius-lg)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem', padding: '0.8rem', background: 'var(--surface)', borderRadius: 'var(--radius)', marginBottom: '0.75rem' }}>
+                    <Bank size={22} color="var(--teal)" weight="fill" />
+                    <div><small style={{ display: 'block', color: 'var(--text-3)', textTransform: 'uppercase', fontWeight: 700 }}>Bank name</small><strong style={{ fontSize: '1rem' }}>{bankTransferDetails.account_bank}</strong></div>
+                  </div>
+                  {[
+                    ['Account number', bankTransferDetails.account_number],
+                    ['Transfer note', bankTransferDetails.transfer_note || '—'],
+                    ['Amount', FMT(bankTransferDetails.transfer_amount || bankTransferDetails.checkout_amount)],
+                  ].map(([label, value]) => (
+                    <div key={label} style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', padding: '0.5rem 0', borderBottom: '1px solid rgba(0,212,170,0.16)' }}>
+                      <span style={{ fontSize: '0.8rem', color: 'var(--text-3)' }}>{label}</span>
+                      <strong style={{ fontFamily: label === 'Account number' ? 'var(--font-mono)' : 'inherit', textAlign: 'right' }}>{value}</strong>
+                    </div>
+                  ))}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginTop: '0.7rem', fontSize: '0.8rem', color: bankTransferCountdown < 120 ? 'var(--red)' : 'var(--text-2)' }}>
+                    <Clock size={15} /> Account expires in {Math.floor(bankTransferCountdown / 60)}:{String(bankTransferCountdown % 60).padStart(2, '0')}
+                  </div>
+                  <Button variant="secondary" onClick={handleCheckPayrollPayment} disabled={checkingPayment} style={{ width: '100%', justifyContent: 'center', marginTop: '0.8rem' }}>
+                    {checkingPayment ? <><Spinner size={15} /> Checking payment…</> : 'I have paid — check payment'}
+                  </Button>
+                  <p style={{ margin: '0.65rem 0 0', fontSize: '0.74rem', color: 'var(--text-3)', textAlign: 'center' }}>Qreek checks this transfer automatically and starts the payroll only after verification.</p>
+                </div>
+              )}
+              {paymentStarted && !bankTransferDetails && (
+                <div style={{ marginTop: '0.9rem', textAlign: 'center' }}>
+                  <p style={{ fontSize: '0.8rem', color: 'var(--text-3)' }}>{checkingPayment ? 'Checking payment status…' : 'Waiting for payment confirmation…'}</p>
+                  {paymentMethod === 'card' && <Button variant="secondary" onClick={handleCheckPayrollPayment} disabled={checkingPayment} style={{ marginTop: '0.5rem' }}>{checkingPayment ? 'Checking…' : 'Check card payment status'}</Button>}
+                </div>
+              )}
+            </motion.div>
+          )}
+
           {step === 3 && (
             <motion.div key="s3" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} style={{ textAlign: 'center', padding: '3rem 1rem' }}>
               <CreditCard size={56} color="var(--green)" weight="fill" style={{ marginBottom: '1rem' }} />
-              <h2 style={{ fontSize: '1.5rem', marginBottom: '0.5rem' }}>Payment submitted!</h2>
+              <h2 style={{ fontSize: '1.5rem', marginBottom: '0.5rem' }}>Payroll payment confirmed</h2>
               <p style={{ color: 'var(--text-2)', maxWidth: 420, margin: '0 auto 2rem', lineHeight: 1.7 }}>
-                Complete the payment in the Flutterwave tab. Once confirmed, {preview.length} salary payments will be sent automatically.
+                Flutterwave verified the payment. {preview.length} salary payment{preview.length === 1 ? '' : 's'} are being sent to employees.
               </p>
               <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center' }}>
                 <Button variant="secondary" onClick={() => navigate('/enterprise/payroll')}>View all runs</Button>
