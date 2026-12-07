@@ -41,6 +41,12 @@ function timeRemaining(expiresAt) {
   return `${minutes}m remaining`;
 }
 
+// Payout states that mean the recipient's money is on its way or already there.
+// 'transferred' = instant payout landed in the recipient's bank (see core/instant_payout.py).
+const PAYOUT_DONE = ['completed', 'split_settlement', 'transferred'];
+// Payments collected for an instant transfer from Qreek's float instead of a next-day split.
+const isInstantPayout = (payment) => ['instant_reserved', 'transfer_submitted', 'transferred', 'transfer_queued', 'transfer_failed'].includes(payment?.payout_status);
+
 const FMT = v => {
   const value = Number(v || 0);
   const hasKobo = Math.round(value * 100) % 100 !== 0;
@@ -319,7 +325,7 @@ export default function PublicPayment() {
         setReceipt(data.payment || data.transaction || data);
         setSuccess(true);
         const payment = data.payment || data.transaction || data;
-        if (['completed', 'split_settlement'].includes(payment?.payout_status)) {
+        if (PAYOUT_DONE.includes(payment?.payout_status)) {
           toast.success('Payment and recipient settlement completed!');
         } else {
           toast.success('Payment received. Confirming recipient settlement...');
@@ -348,7 +354,7 @@ export default function PublicPayment() {
         const payment = data.payment || data.transaction || data;
         setReceipt(payment);
         setSuccess(true);
-        if (['completed', 'split_settlement'].includes(payment?.payout_status)) {
+        if (PAYOUT_DONE.includes(payment?.payout_status)) {
           toast.success('Payment and recipient settlement completed!');
           sessionStorage.removeItem(`qreek:flw:${code}`);
         } else {
@@ -367,7 +373,7 @@ export default function PublicPayment() {
 
   useEffect(() => {
     const txRef = receipt?.reference || redirectedReference;
-    const transferDone = receipt?.status === 'completed' && ['completed', 'split_settlement'].includes(receipt?.payout_status);
+    const transferDone = receipt?.status === 'completed' && PAYOUT_DONE.includes(receipt?.payout_status);
     if (!success || !txRef || transferDone) return;
 
     setCheckingSettlement(true);
@@ -376,7 +382,7 @@ export default function PublicPayment() {
         .then(data => {
           const payment = data.payment || data.transaction || data;
           setReceipt(payment);
-          if (payment?.status === 'completed' && ['completed', 'split_settlement'].includes(payment?.payout_status)) {
+          if (payment?.status === 'completed' && PAYOUT_DONE.includes(payment?.payout_status)) {
             toast.success('Recipient settlement completed.');
             window.clearInterval(timer);
             setCheckingSettlement(false);
@@ -721,8 +727,10 @@ export default function PublicPayment() {
   if (success) {
     const amount = receipt?.checkout_amount || receipt?.amount || (link.is_flexible ? +form.amount : link.amount);
     const recipientAmount = receipt?.recipient_amount || receipt?.net || (link.is_flexible ? +form.amount : link.amount);
-    const payoutDone = receipt?.status === 'completed' && ['completed', 'split_settlement'].includes(receipt?.payout_status);
-    const payoutPending = receipt?.payout_status === 'pending' || receipt?.status === 'payout_pending' || receipt?.status === 'processing';
+    const payoutDone = receipt?.status === 'completed' && PAYOUT_DONE.includes(receipt?.payout_status);
+    const payoutPending = receipt?.payout_status === 'pending' || receipt?.status === 'payout_pending' || receipt?.status === 'processing'
+      || ['transfer_submitted', 'transfer_queued'].includes(receipt?.payout_status);
+    const instant = isInstantPayout(receipt);
     const settledAmount = receipt?.provider_settled_amount || amount;
     const qreekFee = receipt?.fee || calculateFee(recipientAmount, QREEK_FEES.paymentLink);
     const providerFee = receipt?.provider_fee || Math.max(amount - settledAmount, 0);
@@ -736,13 +744,24 @@ export default function PublicPayment() {
         <p style={{ color: 'var(--text-2)', marginBottom: '2rem' }}>
           {payoutDone
             ? `You’ve paid ${FMT(amount)}. ${link.title} receives ${FMT(recipientAmount)}.`
-            : `${FMT(amount)} has been accepted by Flutterwave. The recipient’s share is being settled directly to their bank account.`}
+            : instant
+              ? `${FMT(amount)} has been received. We're sending ${FMT(recipientAmount)} to the recipient's bank now.`
+              : `${FMT(amount)} has been accepted by Flutterwave. The recipient’s share is being settled directly to their bank account.`}
         </p>
 
         <div style={{ background: 'var(--bg-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '1rem', marginBottom: '1.5rem' }}>
           <SettlementStep done title="Payment collected" detail="Flutterwave confirmed the payer's payment." />
-          <SettlementStep done={payoutDone} active={payoutPending || checkingSettlement} title="Recipient settlement" detail={`Flutterwave settles ${FMT(recipientAmount)} directly to the bank account saved on this link.`} />
-          <SettlementStep done={payoutDone} active={false} title="Completed" detail="This becomes completed when Flutterwave accepts the split settlement for the recipient." />
+          {instant ? (
+            <>
+              <SettlementStep done={payoutDone} active={payoutPending || checkingSettlement} title="Sending to recipient" detail={`Qreek is transferring ${FMT(recipientAmount)} to the bank account saved on this link.`} />
+              <SettlementStep done={payoutDone} active={false} title="Completed" detail="This becomes completed when the recipient's bank confirms the transfer." />
+            </>
+          ) : (
+            <>
+              <SettlementStep done={payoutDone} active={payoutPending || checkingSettlement} title="Recipient settlement" detail={`Flutterwave settles ${FMT(recipientAmount)} directly to the bank account saved on this link.`} />
+              <SettlementStep done={payoutDone} active={false} title="Completed" detail="This becomes completed when Flutterwave accepts the split settlement for the recipient." />
+            </>
+          )}
         </div>
 
         <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: '0.85rem 1rem', marginBottom: '1.5rem', textAlign: 'left', fontSize: '0.82rem' }}>

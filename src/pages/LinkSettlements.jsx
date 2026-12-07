@@ -69,6 +69,14 @@ export default function LinkSettlements() {
   const closeDetails = () => setSelectedPayment(null);
   const statusLabel = (payment) => {
     if (!payment) return '-';
+    // Instant payouts (sent from Qreek's float) report where the transfer is.
+    if (payment.status === 'completed') {
+      if (payment.payout_status === 'transferred') return 'Paid to bank';
+      if (payment.payout_status === 'transfer_submitted' || payment.payout_status === 'instant_reserved') return 'Sending to bank';
+      if (payment.payout_status === 'transfer_queued') return 'Payout retrying';
+      if (payment.payout_status === 'transfer_failed') return 'Payout failed — contact support';
+      if (payment.payout_status === 'split_settlement') return 'Paid — settles next business day';
+    }
     if (payment.status === 'completed' || payment.status === 'split_settlement') return 'Completed';
     if (payment.status === 'processing' || payment.status === 'payout_pending') return 'Processing';
     if (payment.status === 'failed') return 'Failed';
