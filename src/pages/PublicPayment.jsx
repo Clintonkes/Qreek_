@@ -769,6 +769,7 @@ export default function PublicPayment() {
             ['Payer amount', FMT(amount)],
             ['Recipient receives', FMT(recipientAmount)],
             [`Qreek fee (${feePercent(QREEK_FEES.paymentLink)})`, FMT(qreekFee)],
+            ...(instant && receipt?.payout_fee > 0 ? [['Instant payout fee', FMT(receipt.payout_fee)]] : []),
             ['Flutterwave fee', FMT(providerFee)],
             ['Flutterwave settled', FMT(settledAmount)],
           ].map(([label, value]) => (
@@ -1166,6 +1167,11 @@ export default function PublicPayment() {
                           ['Transfer note', bankTransferDetails.transfer_note || '—'],
                           ['Account number', bankTransferDetails.account_number || '—'],
                           ['Amount', FMT(bankTransferDetails.transfer_amount || bankTransferDetails.checkout_amount)],
+                          // Instant settlement: the recipient is paid within minutes, and the
+                          // bank transfer fee for that payout is included in the amount above.
+                          ...(bankTransferDetails.settlement === 'instant' && bankTransferDetails.payout_fee > 0
+                            ? [['Includes instant payout fee', FMT(bankTransferDetails.payout_fee)]]
+                            : []),
                         ].map(([label, val]) => (
                           <div key={label} style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', borderBottom: '1px solid rgba(0,212,170,0.15)', paddingBottom: '0.4rem' }}>
                             <span style={{ fontSize: '0.78rem', color: 'var(--text-3)' }}>{label}</span>
