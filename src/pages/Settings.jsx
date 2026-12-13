@@ -21,6 +21,7 @@ import Button from '../components/ui/Button.jsx';
 import Input from '../components/ui/Input.jsx';
 import CopyButton from '../components/ui/CopyButton.jsx';
 import Spinner from '../components/ui/Spinner.jsx';
+import AppNotificationsSettings from '../components/settings/AppNotificationsSettings.jsx';
 import useAuthStore from '../store/authStore.js';
 import { changePin, hasPin, setPin } from '../api/auth.js';
 import { setCompanyPaymentPin, hasCompanyPaymentPin } from '../api/payroll.js';
@@ -237,7 +238,7 @@ export default function Settings() {
    * handleLogout - Terminates the user's authenticated session.
    * Flow: Triggers global logout (clears tokens/state) -> redirects user to the login screen.
    */
-  const handleLogout = () => { logout(); navigate('/login'); };
+  const handleLogout = () => { logout({ forgetDevice: true }); navigate('/login'); };
 
   return (
     <AppShell title="Settings">
@@ -325,6 +326,10 @@ export default function Settings() {
             {hasPayPinFlag ? 'Change payroll PIN' : 'Set payroll PIN'}
           </Button>
         </form>
+      </Section>
+
+      <Section title="App & notifications">
+        <AppNotificationsSettings />
       </Section>
 
       <Section title="Saved payment cards">

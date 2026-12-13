@@ -5,6 +5,7 @@ import { Outlet } from 'react-router-dom';
 import Sidebar from './Sidebar.jsx';
 import MobileNav from './MobileNav.jsx';
 import TopBar from './TopBar.jsx';
+import AppPrompts from './AppPrompts.jsx';
 import { useAuth } from '../../hooks/useAuth.js';
 import { useRates } from '../../hooks/useRates.js';
 
@@ -48,6 +49,9 @@ export default function PrivateLayout() {
         <div className="qs-mobnav">
           <MobileNav />
         </div>
+
+        {/* "Install Qreek" / "Turn on notifications" card, shown once after login */}
+        <AppPrompts />
       </div>
     </div>
   );

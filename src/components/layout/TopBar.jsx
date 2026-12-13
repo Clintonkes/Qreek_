@@ -12,7 +12,7 @@ export default function TopBar({ title, back = false }) {
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
   const handleLogout = () => {
-    logout();
+    logout({ forgetDevice: true });
     navigate('/login');
   };
 

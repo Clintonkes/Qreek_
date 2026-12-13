@@ -135,7 +135,16 @@ const useAuthStore = create(set => ({
     return true;
   },
 
-  logout: () => {
+  /**
+   * @param {{ forgetDevice?: boolean }} [options] forgetDevice: true when the user
+   * taps "Log out" themselves, so this phone stops getting their notifications.
+   * Automatic logouts (expired session) keep notifications on.
+   */
+  logout: (options = {}) => {
+    if (options.forgetDevice) {
+      const token = localStorage.getItem(AUTH_STORAGE_KEYS.token);
+      import('../lib/push.js').then((m) => m.forgetDeviceOnLogout(token)).catch(() => {});
+    }
     clearStoredSession();
     set({ token: null, refreshToken: null, user: null, isAuthenticated: false });
   },

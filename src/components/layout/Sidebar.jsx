@@ -39,7 +39,7 @@ export default function Sidebar() {
   const firstName = user?.name?.split(' ')[0] || '';
 
   const handleLogout = () => {
-    logout();
+    logout({ forgetDevice: true });
     navigate('/login');
   };
 
