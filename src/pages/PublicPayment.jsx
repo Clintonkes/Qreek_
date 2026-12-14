@@ -920,9 +920,11 @@ export default function PublicPayment() {
     <div style={{ minHeight: '100vh', background: 'var(--bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
       <div style={{ maxWidth: 480, width: '100%', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-xl)', padding: '2.5rem', boxShadow: 'var(--shadow)' }}>
         <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
-          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '1.2rem', color: 'var(--text-2)', marginBottom: '1rem' }}>
-            Qreek<span style={{ color: 'var(--teal)' }}>Pay</span>
-          </div>
+          <img
+            src="/brand/qreek-logo-horizontal-on-dark.svg"
+            alt="Qreek"
+            style={{ display: 'block', height: 30, width: 'auto', margin: '0 auto 1.1rem' }}
+          />
           <h1 style={{ fontSize: '1.4rem', marginBottom: '0.4rem' }}>{link.title}</h1>
           {link.description && <p style={{ color: 'var(--text-2)', fontSize: '0.88rem' }}>{link.description}</p>}
           {link.expires_at && (

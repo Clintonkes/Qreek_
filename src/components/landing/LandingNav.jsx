@@ -43,7 +43,7 @@ export default function LandingNav() {
     <>
       <nav className="landing-nav" style={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 200, background: scrolled ? 'rgba(6,14,26,0.93)' : 'transparent', backdropFilter: scrolled ? 'blur(24px) saturate(180%)' : 'none', borderBottom: scrolled ? '1px solid rgba(255,255,255,0.05)' : 'none', transition: 'all 0.35s ease', padding: '0 2rem', height: 64, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
         <button className="nav-mark" onClick={() => goTo('hero')} style={{ ...baseBtn, fontSize: '1.15rem', fontWeight: 900, color: 'var(--text)', letterSpacing: '-0.02em', padding: 0, whiteSpace: 'nowrap', flexShrink: 0 }}>
-          Qreek<span style={{ color: '#00d4aa' }}>Finance</span>
+          <img src="/brand/qreek-logo-horizontal-on-dark.svg" alt="Qreek Finance" style={{ display: 'block', height: 36, width: 'auto' }} />
         </button>
 
         <div className="desktop-nav" style={{ gap: '0.2rem' }}>

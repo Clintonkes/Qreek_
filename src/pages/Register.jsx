@@ -196,9 +196,13 @@ export default function Register() {
         }}
       >
         <div style={{ textAlign: 'center', marginBottom: '1.5rem' }}>
-          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '1.4rem', marginBottom: '0.5rem' }}>
-            Qreek<span style={{ color: 'var(--teal)' }}>Pay</span>
-          </div>
+          <img
+            src="/brand/qreek-logo-stacked-on-dark.svg"
+            alt="Qreek"
+            width={112}
+            height={112}
+            style={{ display: 'block', width: 112, height: 112, margin: '-1rem auto 0.25rem' }}
+          />
           <h1 style={{ fontSize: '1.3rem' }}>Create account</h1>
         </div>
 

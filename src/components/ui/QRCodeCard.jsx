@@ -22,6 +22,21 @@ function hexToRgb(hex) {
   return [parseInt(h.slice(0,2),16), parseInt(h.slice(2,4),16), parseInt(h.slice(4,6),16)];
 }
 
+// Loads a same-origin image for drawing on the canvas; resolves null if it fails,
+// so the card still renders (with a text fallback) when offline.
+const imageCache = {};
+function loadImage(src) {
+  if (!imageCache[src]) {
+    imageCache[src] = new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+  }
+  return imageCache[src];
+}
+
 function rrect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -57,15 +72,21 @@ async function renderCard(canvas, { url, title, isPool, isFlexible, amount }) {
   ctx.fillStyle = accent;
   ctx.fillRect(0, 0, W, 8 * S);
 
-  // Brand wordmark
+  // Brand logo (drop + "qreek")
+  const [logo, mark] = await Promise.all([
+    loadImage('/brand/qreek-logo-horizontal-on-light.svg'),
+    loadImage('/brand/qreek-mark.svg'),
+  ]);
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign    = 'left';
-  ctx.font         = `900 ${20 * S}px Arial, sans-serif`;
-  ctx.fillStyle    = '#060e1a';
-  ctx.fillText('Qreek', BX, 50 * S);
-  const qw = ctx.measureText('Qreek').width;
-  ctx.fillStyle = accent;
-  ctx.fillText('Finance', BX + qw, 50 * S);
+  if (logo) {
+    const lh = 34 * S;
+    ctx.drawImage(logo, BX - 2 * S, 22 * S, lh * (logo.width / logo.height), lh);
+  } else {
+    ctx.font      = `900 ${20 * S}px Arial, sans-serif`;
+    ctx.fillStyle = '#060e1a';
+    ctx.fillText('Qreek', BX, 50 * S);
+  }
 
   ctx.font      = `700 ${9 * S}px Arial, sans-serif`;
   ctx.fillStyle = accent;
@@ -102,19 +123,20 @@ async function renderCard(canvas, { url, title, isPool, isFlexible, amount }) {
   });
   ctx.drawImage(qrCanvas, qrX, qrY, QR, QR);
 
-  // Centre Q logo
+  // Qreek drop in the centre of the QR code (error correction H tolerates it)
   const cx = qrX + QR / 2;
   const cy = qrY + QR / 2;
   const r  = QR * 0.1;
   ctx.beginPath(); ctx.arc(cx, cy, r + 5, 0, Math.PI * 2);
   ctx.fillStyle = '#ffffff'; ctx.fill();
-  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.fillStyle = accent; ctx.fill();
-  ctx.font         = `900 ${Math.round(r * 1.4)}px Arial, sans-serif`;
-  ctx.fillStyle    = '#000000';
-  ctx.textAlign    = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('Q', cx, cy + Math.round(S));
+  if (mark) {
+    const mh = r * 1.55;
+    const mw = mh * (mark.width / mark.height);
+    ctx.drawImage(mark, cx - mw / 2, cy - mh / 2, mw, mh);
+  } else {
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = accent; ctx.fill();
+  }
 
   // Instructions
   const afterQR = 130 + QR_CSS + 18;

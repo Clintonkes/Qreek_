@@ -62,9 +62,7 @@ export default function SiteFooter() {
 
         <div className="footer-cols" style={{ display: 'grid', gridTemplateColumns: '1.6fr repeat(4, 1fr)', gap: '2.5rem', marginBottom: '2.5rem' }}>
           <div>
-            <div style={{ fontFamily: 'var(--font-display)', fontWeight: 900, fontSize: '1.15rem', marginBottom: '0.25rem' }}>
-              Qreek<span style={{ color: '#00d4aa' }}>Finance</span>
-            </div>
+            <img src="/brand/qreek-logo-horizontal-on-dark.svg" alt="Qreek Finance" style={{ display: 'block', height: 32, width: 'auto', marginBottom: '0.5rem' }} />
             <div style={{ fontSize: '0.72rem', fontWeight: 600, color: '#00d4aa', letterSpacing: '0.04em', marginBottom: '0.85rem' }}>
               A product of IEKA Enterprises
             </div>

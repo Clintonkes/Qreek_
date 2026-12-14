@@ -112,9 +112,13 @@ export default function Login() {
 
       <div style={{ width: '100%', maxWidth: 440, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-xl)', padding: '2.5rem' }}>
         <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
-          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '1.4rem', marginBottom: '0.5rem' }}>
-            Qreek<span style={{ color: 'var(--teal)' }}>Pay</span>
-          </div>
+          <img
+            src="/brand/qreek-logo-stacked-on-dark.svg"
+            alt="Qreek"
+            width={112}
+            height={112}
+            style={{ display: 'block', width: 112, height: 112, margin: '-1rem auto 0.25rem' }}
+          />
           <h1 style={{ fontSize: '1.3rem', marginBottom: '0.25rem' }}>Welcome back</h1>
           <p style={{ color: 'var(--text-2)', fontSize: '0.88rem' }}>
             {location.state?.fromSignup ? 'Account ready. Sign in to continue.' : 'Sign in to your account'}

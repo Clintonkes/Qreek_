@@ -54,9 +54,7 @@ export default function TopBar({ title, back = false }) {
           </button>
         )}
         {!back && (
-          <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '1.1rem' }}>
-            Qreek<span style={{ color: 'var(--teal)' }}>Pay</span>
-          </span>
+          <img src="/brand/qreek-logo-horizontal-on-dark.svg" alt="Qreek" height={28} style={{ display: 'block', height: 28, width: 'auto' }} />
         )}
         {title && <h1 style={{ fontSize: '1rem', fontWeight: 600, flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</h1>}
         

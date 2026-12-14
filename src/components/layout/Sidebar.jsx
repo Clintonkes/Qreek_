@@ -65,9 +65,11 @@ export default function Sidebar() {
           }}
         >
          <div style={{ padding: '1.5rem 1.25rem', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: collapsed ? '0' : '1.2rem', transition: 'font-size 0.3s ease', overflow: 'hidden', whiteSpace: 'nowrap' }}>
-            Qreek<span style={{ color: 'var(--teal)' }}>Pay</span>
-          </span>
+          <img
+            src={collapsed ? '/brand/qreek-mark.svg' : '/brand/qreek-logo-horizontal-on-dark.svg'}
+            alt="Qreek"
+            style={{ display: 'block', height: collapsed ? 28 : 38, width: 'auto' }}
+          />
           <button
             onClick={() => setCollapsed(!collapsed)}
             style={{
