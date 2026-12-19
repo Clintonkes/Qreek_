@@ -2,17 +2,24 @@ import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { ChartPieSlice, Link as LinkIcon, Users, Buildings, UsersThree } from 'phosphor-react';
 
+// Mobile tabs mirror the primary authenticated routes; Family remains a
+// placeholder while Business links to the live enterprise workspace.
 const NAV = [
   { to: '/dashboard',  icon: ChartPieSlice, label: 'Home' },
   { to: '/pools',      icon: Users,         label: 'Pools' },
   { to: null,          icon: UsersThree,    label: 'Family', comingSoon: true },
   { to: '/payment-links', icon: LinkIcon,   label: 'Links' },
-  { to: null,          icon: Buildings,     label: 'Business', comingSoon: true },
+  { to: '/enterprise', icon: Buildings,     label: 'Business' },
 ];
 
+/**
+ * Renders the fixed mobile navigation for authenticated pages.
+ * Steps: map each item to a disabled placeholder or route-aware link, then
+ * apply active/inactive styling so the selected section is easy to identify.
+ */
 export default function MobileNav() {
   return (
-    <nav style={{
+    <nav aria-label="Primary navigation" style={{
       position: 'fixed', bottom: 0, left: 0, right: 0, height: 64,
       background: 'var(--bg-2)', borderTop: '1px solid var(--border)',
       display: 'flex', alignItems: 'stretch', zIndex: 100,
