@@ -1,5 +1,9 @@
 // PaymentLinks.jsx manages shareable collection links so users can accept payments
 // into their own payment workflows without exposing raw bank details every time.
+/**
+ * @file PaymentLinks.jsx
+ * @description Manages shareable payment links. Flow: load existing links and bank options, create or edit a link, then allow settlement review or link removal.
+ */
 import React, { useEffect, useState, useMemo, memo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-hot-toast';

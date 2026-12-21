@@ -1,3 +1,7 @@
+/**
+ * @file Landing.jsx
+ * @description Composes the public Qreek marketing page. Flow: render the landing sections and navigation, then handle any requested in-page section scroll.
+ */
 import React, { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { GLOBAL_CSS } from '../components/landing/landingCss';

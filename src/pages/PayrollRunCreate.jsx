@@ -1,4 +1,8 @@
 // PayrollRunCreate.jsx assembles a payroll batch, previews totals, and hands off execution.
+/**
+ * @file PayrollRunCreate.jsx
+ * @description Builds and pays a payroll run. Flow: load employees, select the pay period and staff, preview totals, validate the company PIN, then continue through card or bank transfer checkout.
+ */
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
@@ -158,6 +162,7 @@ export default function PayrollRunCreate() {
   const toggleEmp = (id) => setSelected(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
   const toggleAll = () => { setSelectAll(!selectAll); setSelected(!selectAll ? employees.map(e => e.id) : []); };
 
+  /** Validate the selection, create the payroll run, and advance to review. */
   const handleBuildRun = async () => {
     if (!selected.length) { toast.error('Select at least one employee.'); return; }
     setBuilding(true);
@@ -174,6 +179,7 @@ export default function PayrollRunCreate() {
     }
   };
 
+  /** Validate the payroll PIN, request checkout configuration, and save a resumable draft. */
   const handlePayWithPin = async () => {
     if (!pin || pin.length < 4) { toast.error('Enter your PIN.'); return; }
     if (!run) return;
@@ -202,6 +208,7 @@ export default function PayrollRunCreate() {
     }
   };
 
+  /** Open card checkout, persist its started state, then verify the provider response. */
   const handleStartCardPayment = () => {
     if (!paymentConfig?.tx_ref || paymentStarted) return;
     if (!window.FlutterwaveCheckout) {
@@ -253,6 +260,7 @@ export default function PayrollRunCreate() {
     }
   };
 
+  /** Request transfer instructions, recognize already-paid runs, and persist the active transfer. */
   const handleStartBankTransfer = async () => {
     if (!paymentConfig?.tx_ref || !run?.id) return;
     setExecuting(true);
@@ -279,6 +287,7 @@ export default function PayrollRunCreate() {
     }
   };
 
+  /** Query the backend for payment status and complete the run when payment is confirmed. */
   const handleCheckPayrollPayment = async () => {
     if (!run?.id || !paymentConfig?.tx_ref) return;
     setCheckingPayment(true);

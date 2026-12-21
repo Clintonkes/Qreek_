@@ -1,4 +1,8 @@
 // Trade.jsx is a legacy route kept for compatibility; the main product now centers payment flows instead.
+/**
+ * @file Trade.jsx
+ * @description Legacy trading page retained for compatibility. Flow: load rate data, select a trade action, then show the matching trade form.
+ */
 import React, { useState } from 'react';
 import AppShell from '../components/layout/AppShell.jsx';
 import TradeChat from '../components/trading/TradeChat.jsx';

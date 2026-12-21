@@ -1,3 +1,7 @@
+/**
+ * @file ForgotPin.jsx
+ * @description Guides a user through PIN recovery. Flow: submit the phone number, verify the one-time code, then set a replacement PIN.
+ */
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, CheckCircle } from 'phosphor-react';

@@ -1,3 +1,7 @@
+/**
+ * @file EmployeeList.jsx
+ * @description Manages employees for the selected business. Flow: load employees and bank choices, filter or edit the list, verify account details, then save or remove employee records.
+ */
 import React, { useEffect, useState, useMemo, useDeferredValue } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
@@ -78,6 +82,7 @@ export default function EmployeeList() {
     setShowAddModal(true);
   };
 
+  /** Validate the selected bank details, request account-name verification, and show the result. */
   const handleVerifyAccount = async () => {
     if (!addForm.bank_account || addForm.bank_account.length !== 10 || !addForm.bank_code) {
       toast.error('Enter a valid 10-digit account number and select a bank.');
@@ -96,6 +101,7 @@ export default function EmployeeList() {
     }
   };
 
+  /** Validate employee and verified bank data, save or update the record, then refresh the list. */
   const handleSaveEmployee = async () => {
     if (!addForm.name.trim()) { toast.error('Full name is required.'); return; }
     if (!addForm.salary || parseFloat(addForm.salary) <= 0) { toast.error('Salary must be greater than 0.'); return; }
@@ -163,6 +169,7 @@ export default function EmployeeList() {
     setCopied(false);
   };
 
+  /** Request a company invite, close the dialog on success, and reload company data. */
   const handleGenerateInvite = async () => {
     setCreatingInvite(true);
     try {
@@ -188,6 +195,7 @@ export default function EmployeeList() {
     }
   };
 
+  /** Remove an employee through the API and reload the list after the result. */
   const handleRemove = async (emp) => {
     setRemoving(emp.id);
     try {

@@ -1,3 +1,7 @@
+/**
+ * @file PayrollCheckoutReturn.jsx
+ * @description Handles the return from a payroll checkout. Flow: detect cancellation or missing reference details, ask the backend to confirm complete payment data, then show the result and return to the payroll run.
+ */
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CheckCircle, SpinnerGap, Warning, XCircle } from 'phosphor-react';
@@ -39,6 +43,11 @@ const STATE = {
   },
 };
 
+/**
+ * Confirms the provider redirect with the server before showing the outcome.
+ * Steps: handle cancellation, validate returned references, confirm payment,
+ * then return the operator to the payroll run.
+ */
 export default function PayrollCheckoutReturn() {
   const { runId }       = useParams();
   const [params]        = useSearchParams();

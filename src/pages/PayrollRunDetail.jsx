@@ -1,4 +1,8 @@
 // PayrollRunDetail.jsx shows the full breakdown of one payroll batch and its entry-level outcomes.
+/**
+ * @file PayrollRunDetail.jsx
+ * @description Shows the status and employee outcomes for one payroll run. Flow: load the run, summarize successful and failed entries, then offer retry, export, payslip, and print actions.
+ */
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { CheckCircle, XCircle, Clock, ArrowLeft, DownloadSimple, Repeat } from 'phosphor-react';
@@ -57,6 +61,7 @@ export default function PayrollRunDetail() {
     return () => window.clearInterval(timer);
   }, [run, load]);
 
+  /** Retry one failed employee payment, report the outcome, then reload the run. */
   const handleRetry = async (entryId) => {
     setRetrying(entryId);
     try {
@@ -70,6 +75,7 @@ export default function PayrollRunDetail() {
     }
   };
 
+  /** Retry all failed entries and refresh the run with the returned outcomes. */
   const handleRetryAll = async () => {
     setRetrying('all');
     try {
@@ -83,6 +89,7 @@ export default function PayrollRunDetail() {
     }
   };
 
+  /** Fetch the run CSV, create a temporary download link, then release its URL. */
   const handleExportCsv = async () => {
     try {
       const blob = await exportRunCsv(runId);

@@ -1,3 +1,7 @@
+/**
+ * @file Pools.jsx
+ * @description Lists and creates shared payment pools. Flow: load the user’s pools, show each pool summary, then support pool creation or joining.
+ */
 import React, { useEffect, useState } from 'react';
 import { toast } from 'react-hot-toast';
 import { useNavigate } from 'react-router-dom';

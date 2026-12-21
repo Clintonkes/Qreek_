@@ -1,3 +1,7 @@
+/**
+ * @file Family.jsx
+ * @description Manages family groups, members, and shared payment activity. Flow: load the user’s groups, select a group, then show member, request, transfer, and link actions.
+ */
 import React, { useEffect, useMemo, useState, memo } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'react-hot-toast';

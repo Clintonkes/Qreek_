@@ -1,4 +1,8 @@
 // Register.jsx — 3-step registration: identity → phone OTP → PIN
+/**
+ * @file Register.jsx
+ * @description Guides a new user through account registration. Flow: collect identity details, confirm phone ownership with a code, then create the account PIN.
+ */
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft } from 'phosphor-react';

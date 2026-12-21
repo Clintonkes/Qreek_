@@ -1,3 +1,7 @@
+/**
+ * @file LinkSettlements.jsx
+ * @description Shows settlement records for a selected payment link. Flow: resolve the link, load its settlement history, then display transaction details and navigation.
+ */
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Link as LinkIcon } from 'phosphor-react';

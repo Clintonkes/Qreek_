@@ -1,4 +1,8 @@
 // PayrollRuns.jsx lists previously prepared payroll batches so operators can review status over time.
+/**
+ * @file PayrollRuns.jsx
+ * @description Lists payroll runs for the selected business. Flow: load runs, map each status to its display, then let the operator open a run or start another.
+ */
 import React, { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Lightning, Clock, CheckCircle, XCircle, Warning } from 'phosphor-react';

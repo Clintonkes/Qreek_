@@ -1,4 +1,8 @@
 // Alerts.jsx is a legacy market alert page retained in the repo for compatibility with older flows.
+/**
+ * @file Alerts.jsx
+ * @description Legacy market alerts page retained for older routes. Flow: load the user’s saved alerts, create or remove alert rules, then refresh the displayed list.
+ */
 import React, { useEffect, useState } from 'react';
 import { toast } from 'react-hot-toast';
 import { Trash } from 'phosphor-react';

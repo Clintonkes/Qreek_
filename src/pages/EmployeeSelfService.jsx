@@ -1,3 +1,7 @@
+/**
+ * @file EmployeeSelfService.jsx
+ * @description Lets an invited employee securely complete or update their profile. Flow: resolve the invite token, load profile and bank options, verify account details, then submit changes.
+ */
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';

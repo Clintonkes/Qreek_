@@ -1,3 +1,10 @@
+/**
+ * @file Enterprise.jsx
+ * @description Shows a business overview, company selector, payroll analytics,
+ * and shortcuts to employee and payroll management.
+ * Flow: load the user's businesses, choose the active business, load its
+ * analytics, then render setup, selection, loading, or dashboard content.
+ */
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate, Link, useParams } from 'react-router-dom';
 import {
@@ -14,11 +21,13 @@ import {
   getCompany, getAnalytics, generateEmployeeInvite,
 } from '../api/payroll.js';
 
+/** Format a naira value compactly for business summary cards. */
 const fmtNgn = (v) =>
   v >= 1_000_000
     ? `₦${(v / 1_000_000).toFixed(2)}M`
     : `₦${(v || 0).toLocaleString('en-NG', { minimumFractionDigits: 0 })}`;
 
+/** Show one labeled enterprise metric with an optional supporting note. */
 function StatCard({ icon: Icon, label, value, color = 'var(--teal)', sub }) {
   return (
     <div style={{
@@ -36,6 +45,7 @@ function StatCard({ icon: Icon, label, value, color = 'var(--teal)', sub }) {
   );
 }
 
+/** Render one payroll run and color its status by the recorded outcome. */
 function RunBar({ run }) {
   const color = run.status === 'completed' ? 'var(--green)'
     : run.status === 'partial' ? 'var(--amber)' : 'var(--red)';
@@ -55,6 +65,7 @@ function RunBar({ run }) {
   );
 }
 
+/** Link to a business dashboard and summarize its staff and payment activity. */
 function BusinessCard({ company }) {
   return (
     <Link to={`/enterprise/${company.id}`} style={{ textDecoration: 'none' }}>
@@ -108,6 +119,7 @@ function BusinessCard({ company }) {
   );
 }
 
+/** Remind the business owner to configure a payroll PIN, with a dismiss action. */
 function PinReminder({ onDismiss }) {
   return (
     <div style={{
@@ -133,6 +145,11 @@ function PinReminder({ onDismiss }) {
   );
 }
 
+/**
+ * Load and display the enterprise workspace for the selected business.
+ * Steps: fetch businesses, resolve the active business from the URL or saved
+ * preference, fetch analytics, and render the matching dashboard state.
+ */
 export default function Enterprise() {
   const { businessId } = useParams();
   const navigate = useNavigate();
@@ -145,12 +162,14 @@ export default function Enterprise() {
   const [pinNoteDismissed, setPinNoteDismissed] = useState(false);
 
   const loadCompanyList = useCallback(async () => {
+    // Show loading feedback before requesting the companies available to this user.
     setLoading(true);
     try {
       const d = await getCompany();
       const cos = d.companies || [];
       setCompanies(cos);
 
+      // Prefer the business named in the route; otherwise restore the saved choice.
       if (businessId) {
         const found = cos.find(c => c.id === businessId);
         if (found) {
@@ -167,12 +186,15 @@ export default function Enterprise() {
         setCompany(active);
       }
     } catch {
+      // Keep the page usable and show a friendly message when the request fails.
       toast.error('Could not load enterprise data.');
     } finally {
+      // Always release the loading state after success, navigation, or failure.
       setLoading(false);
     }
   }, [businessId, navigate]);
 
+  /** Fetch analytics only after a business is selected. */
   const loadAnalytics = useCallback(async () => {
     if (!company) return;
     setAnalyticsLoading(true);
@@ -189,6 +211,7 @@ export default function Enterprise() {
   useEffect(() => { loadCompanyList(); }, [loadCompanyList]);
   useEffect(() => { if (company) loadAnalytics(); }, [company, loadAnalytics]);
 
+  /** Create an employee invite, refresh business data, and report the result. */
   const handleGenerateInvite = async () => {
     setCreatingInvite(true);
     try {

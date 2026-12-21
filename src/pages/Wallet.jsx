@@ -1,4 +1,8 @@
 // Wallet.jsx is a legacy balance page retained while the product shifts toward payment-first dashboards.
+/**
+ * @file Wallet.jsx
+ * @description Legacy wallet page retained for compatibility. Flow: load balances and history, apply the selected transaction filter, then render wallet summaries and rows.
+ */
 import React, { useEffect, useState, useMemo } from 'react';
 import AppShell from '../components/layout/AppShell.jsx';
 import BalanceCard from '../components/wallet/BalanceCard.jsx';

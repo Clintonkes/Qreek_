@@ -1,5 +1,9 @@
 // CompanySetup.jsx walks a business owner through the minimum company details
 // needed to activate enterprise payment and payroll features.
+/**
+ * @file CompanySetup.jsx
+ * @description Collects the business details needed to enable enterprise tools. Flow: validate company details, submit them to the API, then open the new business workspace.
+ */
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';

@@ -1,4 +1,8 @@
 // PoolDetail.jsx drills into a single payment pool, including members, requests, and payout activity.
+/**
+ * @file PoolDetail.jsx
+ * @description Shows one payment pool and its activity. Flow: load pool details and members, manage requests and contributions, then review payout and protection activity.
+ */
 import React, { useEffect, useState, useCallback, useMemo, memo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
