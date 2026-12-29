@@ -1,13 +1,13 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { ChartPieSlice, Link as LinkIcon, Users, Buildings, UsersThree } from 'phosphor-react';
+import { ChartPieSlice, Link as LinkIcon, Users, Buildings, PaperPlaneTilt } from 'phosphor-react';
 
-// Mobile tabs mirror the primary authenticated routes; Family remains a
-// placeholder while Business links to the live enterprise workspace.
+// Mobile tabs mirror the primary authenticated routes. Send took the slot of the
+// Family "coming soon" placeholder (Family is still listed in the desktop sidebar).
 const NAV = [
   { to: '/dashboard',  icon: ChartPieSlice, label: 'Home' },
   { to: '/pools',      icon: Users,         label: 'Pools' },
-  { to: null,          icon: UsersThree,    label: 'Family', comingSoon: true },
+  { to: '/send',       icon: PaperPlaneTilt, label: 'Send' },
   { to: '/payment-links', icon: LinkIcon,   label: 'Links' },
   { to: '/enterprise', icon: Buildings,     label: 'Business' },
 ];

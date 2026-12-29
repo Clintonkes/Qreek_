@@ -10,6 +10,7 @@ import {
   SignOut,
   Buildings,
   Link as LinkIcon,
+  PaperPlaneTilt,
 } from 'phosphor-react';
 import useAuthStore from '../../store/authStore.js';
 import Modal from '../ui/Modal.jsx';
@@ -17,6 +18,7 @@ import Button from '../ui/Button.jsx';
 
 const NAV_MAIN = [
   { to: '/dashboard', icon: ChartPieSlice, label: 'Dashboard' },
+  { to: '/send', icon: PaperPlaneTilt, label: 'Send money' },
   { to: '/pools', icon: Users, label: 'Pools' },
   { to: null, icon: UsersThree, label: 'Family', comingSoon: true },
   { to: '/payment-links', icon: LinkIcon, label: 'Payment Links' },

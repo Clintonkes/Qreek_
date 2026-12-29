@@ -36,6 +36,7 @@ const PayrollRunCreate = lazy(() => import('./pages/PayrollRunCreate.jsx'));
 const PayrollRunDetail = lazy(() => import('./pages/PayrollRunDetail.jsx'));
 const PaymentLinks = lazy(() => import('./pages/PaymentLinks.jsx'));
 const LinkSettlements = lazy(() => import('./pages/LinkSettlements.jsx'));
+const Send = lazy(() => import('./pages/Send.jsx'));
 const PublicPayment = lazy(() => import('./pages/PublicPayment.jsx'));
 const EmployeeSelfService = lazy(() => import('./pages/EmployeeSelfService.jsx'));
 
@@ -152,6 +153,8 @@ export default function App() {
                 <Route path="/enterprise/payroll/:runId/checkout/return" element={<PayrollCheckoutReturn />} />
                 <Route path="/payment-links"             element={<PaymentLinks />} />
                 <Route path="/payment-links/:linkId/settlements" element={<LinkSettlements />} />
+                <Route path="/send"                      element={<Send />} />
+                <Route path="/send/:reference"           element={<Send />} />
               </Route>
             </Route>
           </Route>
